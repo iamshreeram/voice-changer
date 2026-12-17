@@ -120,7 +120,7 @@ export const GuiStateProvider = ({ children }: Props) => {
     const [audioInputForGUI, setAudioInputForGUI] = useState<string>("none");
     const [audioOutputForGUI, setAudioOutputForGUI] = useState<string>("none");
     const [audioMonitorForGUI, setAudioMonitorForGUI] = useState<string>("none");
-    const [fileInputEchoback, setFileInputEchoback] = useState<boolean>(false); //最初のmuteが有効になるように。undefined <-- ??? falseしておけばよさそう。undefinedだとwarningがでる。
+    const [fileInputEchoback, setFileInputEchoback] = useState<boolean>(false); // So the initial mute takes effect. undefined <-- ??? false should be fine; undefined causes a warning.
     const [shareScreenEnabled, setShareScreenEnabled] = useState<boolean>(false);
     const [audioOutputForAnalyzer, setAudioOutputForAnalyzer] = useState<string>("default");
 
@@ -132,7 +132,7 @@ export const GuiStateProvider = ({ children }: Props) => {
     const checkDeviceAvailable = useRef<boolean>(false);
 
     const _reloadDeviceInfo = async () => {
-        // デバイスチェックの空振り
+        // Device check came up empty
         if (checkDeviceAvailable.current == false) {
             try {
                 const ms = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
@@ -206,7 +206,7 @@ export const GuiStateProvider = ({ children }: Props) => {
     useEffect(() => {
         let isMounted = true;
 
-        // デバイスのポーリングを再帰的に実行する関数
+        // Function that recursively runs device polling
         const pollDevices = async () => {
             const checkDeviceDiff = (knownDeviceIds: Set<string>, newDeviceIds: Set<string>) => {
                 const deleted = new Set([...knownDeviceIds].filter((x) => !newDeviceIds.has(x)));

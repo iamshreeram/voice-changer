@@ -218,9 +218,9 @@ if __name__ == "__main__":
 
     model, _ = load_model_vocoder(model_path)
 
-    # 分开Diffusion导出（需要使用MoeSS/MoeVoiceStudio或者自己编写Pndm/Dpm采样）
+    # Export Diffusion separately (requires MoeSS/MoeVoiceStudio or your own Pndm/Dpm sampler)
     model.OnnxExport(project_name, export_encoder=True, export_denoise=True, export_pred=True, export_after=True)
 
-    # 合并Diffusion导出（Encoder和Diffusion分开，直接将Encoder的结果和初始噪声输入Diffusion即可）
+    # Export Diffusion merged (Encoder and Diffusion are separate; just feed the Encoder result and initial noise into Diffusion)
     # model.ExportOnnx(project_name)
 

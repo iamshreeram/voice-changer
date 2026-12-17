@@ -38,7 +38,7 @@ class GPUInfo:
 class VoiceChangerManagerSettings:
     modelSlotIndex: int | StaticSlot = -1
     passThrough: bool = False  # 0: off, 1: on
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     boolData: list[str] = field(default_factory=lambda: ["passThrough"])
     intData: list[str] = field(
         default_factory=lambda: [
@@ -78,7 +78,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         self.settings: VoiceChangerManagerSettings = VoiceChangerManagerSettings()
 
         self.modelSlotManager = ModelSlotManager.get_instance(self.params.model_dir)
-        # スタティックな情報を収集
+        # Collect static information
         self.gpus: list[GPUInfo] = self._get_gpuInfos()
 
         self.serverDevice = ServerDevice(self)
@@ -86,7 +86,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         thread = threading.Thread(target=self.serverDevice.start, args=())
         thread.start()
 
-        # 設定保存用情報
+        # Information for saving settings
         self.stored_setting: dict[str, str | int | float] = {}
         if os.path.exists(STORED_SETTING_FILE):
             self.stored_setting = json.load(open(STORED_SETTING_FILE, "r", encoding="utf-8"))
@@ -103,7 +103,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         saveItemForVoiceChanger = ["crossFadeOffsetRate", "crossFadeEndRate", "crossFadeOverlapSize"]
         saveItemForVoiceChangerManager = ["modelSlotIndex"]
         saveItemForRVC = ["extraConvertSize", "gpu", "silentThreshold"]
-        saveItemForAllVoiceChanger = ["f0Detector"]  # 設定されたf0DetectorがVCに存在しない値の場合はデフォルトに落ちるように実装すること
+        saveItemForAllVoiceChanger = ["f0Detector"]  # Must be implemented so that a configured f0Detector that does not exist in VC falls back to the default
 
         saveItem = []
         saveItem.extend(saveItemForServerDevice)
@@ -133,15 +133,15 @@ class VoiceChangerManager(ServerDeviceCallbacks):
 
     def loadModel(self, params: LoadModelParams):
         if params.isSampleMode:
-            # サンプルダウンロード
+            # Sample download
             logger.info(f"[Voice Changer] sample download...., {params}")
             downloadSample(self.params.sample_mode, params.sampleId, self.params.model_dir, params.slot, params.params)
             self.modelSlotManager.getAllSlotInfo(reload=True)
             info = {"status": "OK"}
             return info
         else:
-            # アップローダ
-            # ファイルをslotにコピー
+            # Uploader
+            # Copy file to slot
             slotDir = os.path.join(
                 self.params.model_dir,
                 str(params.slot),
@@ -163,9 +163,9 @@ class VoiceChangerManager(ServerDeviceCallbacks):
                 shutil.move(srcPath, dstPath)
                 file.name = os.path.basename(dstPath)
 
-            # メタデータ作成(各VCで定義)
+            # Create metadata (defined in each VC)
             if params.voiceChangerType == "RVC":
-                from voice_changer.RVC.RVCModelSlotGenerator import RVCModelSlotGenerator  # 起動時にインポートするとパラメータが取れない。
+                from voice_changer.RVC.RVCModelSlotGenerator import RVCModelSlotGenerator  # Parameters cannot be obtained if imported at startup.
 
                 slotInfo = RVCModelSlotGenerator.loadModel(params)
                 self.modelSlotManager.save_model_slot(params.slot, slotInfo)
@@ -343,10 +343,10 @@ class VoiceChangerManager(ServerDeviceCallbacks):
                     newVal = int(val)
                     newVal = newVal % 1000
                 except:
-                    newVal = re.sub("^\d+", "", val)  # 先頭の数字を取り除く。
+                    newVal = re.sub("^\d+", "", val)  # Remove leading digits.
                 logger.info(f"[Voice Changer] model slot is changed {self.settings.modelSlotIndex} -> {newVal}")
                 self.generateVoiceChanger(newVal)
-                # キャッシュ設定の反映
+                # Apply cache settings
                 for k, v in self.stored_setting.items():
                     if k != "modelSlotIndex":
                         self.update_settings(k, v)
@@ -362,7 +362,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         return self.get_info()
 
     def changeVoice(self, receivedData: AudioInOut):
-        if self.settings.passThrough is True:  # パススルー
+        if self.settings.passThrough is True:  # Passthrough
             return receivedData, []
 
         if hasattr(self, "voiceChanger") is True:
@@ -379,7 +379,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         req = json.loads(request)
         req = ModelMergerRequest(**req)
         req.files = [MergeElement(**f) for f in req.files]
-        slot = len(self.modelSlotManager.getAllSlotInfo()) - 2  #  Beatrice-JVS が追加されたので -1 -> -2
+        slot = len(self.modelSlotManager.getAllSlotInfo()) - 2  #  Beatrice-JVS was added, so -1 -> -2
         if req.voiceChangerType == "RVC":
             merged = RVCModelMerger.merge_models(self.params, req, slot)
             loadParam = LoadModelParams(voiceChangerType="RVC", slot=slot, isSampleMode=False, sampleId="", files=[LoadModelParamFile(name=os.path.basename(merged), kind="rvcModel", dir="")], params={})

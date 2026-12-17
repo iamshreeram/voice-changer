@@ -50,7 +50,7 @@
     user-select: none;
 }
 
-/*****  行分割  *****/
+/*****  Row split  *****/
 .sidebar-content-row-1 {
     display: flex;
     width: 100%;
@@ -58,7 +58,7 @@
     margin: 1px 0px 1px 0px;
 }
 
-/*****  行分割(x2)  *****/
+/*****  Row split (x2)  *****/
 .sidebar-content-row-3-7 {
     display: flex;
     width: 100%;
@@ -103,7 +103,7 @@
         width: 30%;
     }
 }
-/*****  行分割(x3)  *****/
+/*****  Row split (x3)  *****/
 .sidebar-content-row-3-5-2 {
     display: flex;
     width: 100%;
@@ -175,7 +175,7 @@
     text-overflow: ellipsis;
 }
 
-/**** 行中身 ****/
+/**** Row content ****/
 /* Label */
 .sidebar-content-row-label {
     width: 100%;

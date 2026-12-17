@@ -6,7 +6,7 @@ import { createDummyMediaStream, validateUrl } from "./util";
 import { DefaultClientSettng, MergeModelRequest, ServerSettingKey, VoiceChangerClientSetting, WorkletNodeSetting, WorkletSetting } from "./const";
 import { ServerConfigurator } from "./client/ServerConfigurator";
 
-// オーディオデータの流れ
+// Audio data flow
 // input node(mic or MediaStream) -> [vf node] -> [vc node] ->
 //    sio/rest server ->  [vc node] -> output node
 
@@ -56,9 +56,9 @@ export class VoiceChangerClient {
                 this.vcInNode = new VoiceChangerWorkletNode(this.ctx, voiceChangerWorkletListener); // vc node
             }
 
-            // const ctx44k = new AudioContext({ sampleRate: 44100 }) // これでもプチプチが残る
-            const ctx44k = new AudioContext({ sampleRate: 48000 }); // 結局これが一番まし。
-            // const ctx44k = new AudioContext({ sampleRate: 16000 }); // LLVCテスト⇒16K出力でプチプチなしで行ける。
+            // const ctx44k = new AudioContext({ sampleRate: 44100 }) // Even this still leaves crackling noise
+            const ctx44k = new AudioContext({ sampleRate: 48000 }); // In the end, this is the least bad.
+            // const ctx44k = new AudioContext({ sampleRate: 16000 }); // LLVC test => 16K output works without crackling.
             console.log("audio out:", ctx44k);
             try {
                 this.vcOutNode = new VoiceChangerWorkletNode(ctx44k, voiceChangerWorkletListener); // vc node
@@ -103,7 +103,7 @@ export class VoiceChangerClient {
     };
 
     /////////////////////////////////////////////////////
-    // オペレーション
+    // Operations
     /////////////////////////////////////////////////////
     /// Operations ///
     setup = async () => {
@@ -125,7 +125,7 @@ export class VoiceChangerClient {
             this.currentMediaStream = null;
         }
 
-        //// Input デバイスがnullの時はmicStreamを止めてリターン
+        //// If the input device is null, stop micStream and return
         if (!this.setting.audioInput) {
             console.log(`Input Setup=> client mic is disabled. ${this.setting.audioInput}`);
             this.vcInNode.stop();
@@ -211,7 +211,7 @@ export class VoiceChangerClient {
     }
 
     ////////////////////////
-    /// 設定
+    /// Settings
     //////////////////////////////
     setServerUrl = (serverUrl: string, openTab: boolean = false) => {
         const url = validateUrl(serverUrl);
@@ -286,7 +286,7 @@ export class VoiceChangerClient {
     };
 
     /////////////////////////////////////////////////////
-    // コンポーネント設定、操作
+    // Component settings, operations
     /////////////////////////////////////////////////////
     //##  Server ##//
     getModelType = () => {
@@ -348,7 +348,7 @@ export class VoiceChangerClient {
     };
 
     /////////////////////////////////////////////////////
-    // 情報取得
+    // Get information
     /////////////////////////////////////////////////////
     // Information
     getClientSettings = () => {

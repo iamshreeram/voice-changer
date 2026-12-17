@@ -13,7 +13,7 @@ export const Frame = () => {
     const { frontendManagerState, corpusDataState, audioControllerState } = useAppState();
 
 
-    // ハンドルキーボードイベント
+    // Handle keyboard events
     useEffect(() => {
         const keyDownHandler = (ev: KeyboardEvent) => {
             console.log("EVENT:", ev);

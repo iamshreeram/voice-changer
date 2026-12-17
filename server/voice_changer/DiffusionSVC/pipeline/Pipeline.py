@@ -49,7 +49,7 @@ class Pipeline(object):
     ):
         self.inferencer = inferencer
         inferencer_block_size, inferencer_sampling_rate = inferencer.getConfig()
-        self.hop_size = inferencer_block_size * 16000 / inferencer_sampling_rate  # 16000はオーディオのサンプルレート。16Kで処理
+        self.hop_size = inferencer_block_size * 16000 / inferencer_sampling_rate  # 16000 is the audio sample rate. Processing at 16K
         self.inferencer_block_size = inferencer_block_size
         self.inferencer_sampling_rate = inferencer_sampling_rate
 
@@ -113,13 +113,13 @@ class Pipeline(object):
         # print("[Timer::1: ]", t.secs)
 
         with Timer2("extract pitch", use_timer) as t:
-            # ピッチ検出
+            # Pitch detection
             try:
                 # pitch = self.pitchExtractor.extract(
                 #     audio16k.squeeze(),
                 #     pitchf,
                 #     f0_up_key,
-                #     int(self.hop_size),    # 処理のwindowサイズ (44100における512)
+                #     int(self.hop_size),    # processing window size (512 at 44100)
                 #     silence_front=silence_front,
                 # )
                 pitch = self.pitchExtractor.extract(
@@ -135,7 +135,7 @@ class Pipeline(object):
             except IndexError as e:  # NOQA
                 raise NotEnoughDataExtimateF0()
 
-            # tensor型調整
+            # Adjust tensor type
             feats = audio16k.squeeze()
             if feats.dim() == 2:  # double channels
                 feats = feats.mean(-1)
@@ -160,7 +160,7 @@ class Pipeline(object):
         # print("[Timer::3: ]", t.secs)
 
         with Timer2("infer", use_timer) as t:
-            # 推論実行
+            # Run inference
             try:
                 with torch.no_grad():
                     with autocast(enabled=self.isHalf):

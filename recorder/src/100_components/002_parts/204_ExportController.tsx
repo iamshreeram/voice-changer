@@ -44,31 +44,31 @@ export const ExportController = () => {
                 const textFileName = generateTextFileName(prefix, j)
                 const textData = targetCorpus.text[j]
                 const textHiraData = targetCorpus.text_hira[j]
-                // 生データ
+                // Raw data
                 zip.file(`00_myvoice/raw/${fileName}`, userData.micWavBlob);
 
-                // // 24Khzデータ
+                // // 24Khz data
                 // const wav24Khz = convert48KhzTo24Khz(userData.micWavBlob);
                 // zip.file(`raw24k/${fileName}`, wav24Khz);
                 // updateProgress(corpus.text.length * 6, processedNum++);
 
 
-                // Cropデータ
+                // Crop data
                 const region = userData.region
                 const start = region ? region[0] : 0;
                 const end = region ? region[1] : 0;
                 const wav24KhzTrim = convert48KhzTo24Khz(userData.micWavBlob, start, end);
                 zip.file(`00_myvoice/rawTrim24k/${fileName}`, wav24KhzTrim);
 
-                // VF生データ
+                // VF raw data
                 zip.file(`00_myvoice/vf/${fileName}`, userData.vfWavBlob);
 
-                // // VF 24Khzデータ
+                // // VF 24Khz data
                 // const vfWav24Khz = convert48KhzTo24Khz(userData.vfWavBlob);
                 // zip.file(`vf24k/${fileName}`, vfWav24Khz);
                 // updateProgress(corpus.text.length * 6, processedNum++);
 
-                // VF Cropデータ
+                // VF Crop data
                 const vfWav24KhzTrim = convert48KhzTo24Khz(userData.vfWavBlob, start, end);
                 zip.file(`00_myvoice/wav/${fileName}`, vfWav24KhzTrim);
 
@@ -88,17 +88,17 @@ export const ExportController = () => {
 
         //     const fileName = generateWavFileName(prefix, i);
 
-        //     // 生データ
+        //     // Raw data
         //     zip.file(`raw/${fileName}`, userData.micWavBlob);
         //     updateProgress(corpus.text.length * 6, processedNum++);
 
-        //     // 24Khzデータ
+        //     // 24Khz data
         //     const wav24Khz = convert48KhzTo24Khz(userData.micWavBlob);
         //     zip.file(`raw24k/${fileName}`, wav24Khz);
         //     updateProgress(corpus.text.length * 6, processedNum++);
 
 
-        //     // Cropデータ
+        //     // Crop data
         //     const region = userData.region
         //     const start = region ? region[0] : 0;
         //     const end = region ? region[1] : 0;
@@ -107,16 +107,16 @@ export const ExportController = () => {
         //     zip.file(`rawTrim24k/${fileName}`, wav24KhzTrim);
         //     updateProgress(corpus.text.length * 6, processedNum++);
 
-        //     // VF生データ
+        //     // VF raw data
         //     zip.file(`vf/${fileName}`, userData.vfWavBlob);
         //     updateProgress(corpus.text.length * 6, processedNum++);
 
-        //     // VF 24Khzデータ
+        //     // VF 24Khz data
         //     const vfWav24Khz = convert48KhzTo24Khz(userData.vfWavBlob);
         //     zip.file(`vf24k/${fileName}`, vfWav24Khz);
         //     updateProgress(corpus.text.length * 6, processedNum++);
 
-        //     // VF Cropデータ
+        //     // VF Crop data
         //     const vfWav24KhzTrim = convert48KhzTo24Khz(userData.vfWavBlob, start, end);
         //     zip.file(`vfTrim24k/${fileName}`, vfWav24KhzTrim);
         //     updateProgress(corpus.text.length * 6, processedNum++);

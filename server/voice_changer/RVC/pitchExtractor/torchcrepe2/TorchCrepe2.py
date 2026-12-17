@@ -1,4 +1,4 @@
-# 実験用。使用しない。
+# For experiments only. Not used.
 
 import torch
 from torchcrepe.model import Crepe
@@ -111,7 +111,7 @@ def dither(cents):
     #                                scale=2 * CENTS_PER_BIN,
     #                                size=cents.size())
         
-    # 三角分布のtorch書き換え。c=0.5の時のみ正確な値。それ以外は近似値
+    # torch rewrite of the triangular distribution. Exact only when c=0.5; otherwise an approximation.
     c = 0.5
     loc = -CENTS_PER_BIN
     scale = 2 * CENTS_PER_BIN

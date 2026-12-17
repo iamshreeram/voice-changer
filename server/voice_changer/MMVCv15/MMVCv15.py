@@ -50,7 +50,7 @@ class MMVCv15Settings:
 
     maxInputLength: int = 1024
 
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     intData = ["gpu", "srcId", "dstId"]
     floatData = ["f0Factor"]
     strData = ["f0Detector"]
@@ -100,7 +100,7 @@ class MMVCv15(VoiceChangerModel):
             requires_grad_text_enc=self.hps.requires_grad.text_enc,
             requires_grad_dec=self.hps.requires_grad.dec,
         )
-        self.settings.maxInputLength = 128 * 2048  # Torchの時は無制限。とりあえずでかい値で初期化
+        self.settings.maxInputLength = 128 * 2048  # Unlimited for Torch. Initialized with a large value for now
 
         if self.slotInfo.isONNX:
             self.onxx_input_length = 8192
@@ -119,12 +119,12 @@ class MMVCv15(VoiceChangerModel):
                         self.onxx_input_length
                         - (0.012 * self.hps.data.sampling_rate)
                         - 1024
-                    )  # onnxの場合は入力長固(crossfadeの1024は仮) # NOQA
+                    )  # input length fixed for ONNX (crossfade's 1024 is provisional) # NOQA
         else:
             self.net_g.eval()
             load_checkpoint(modelPath, self.net_g, None)
 
-        # その他の設定
+        # Other settings
         self.settings.srcId = self.slotInfo.srcId
         self.settings.dstId = self.slotInfo.dstId
         self.settings.f0Factor = self.slotInfo.f0Factor
@@ -176,7 +176,7 @@ class MMVCv15(VoiceChangerModel):
                             self.onxx_input_length
                             - (0.012 * self.hps.data.sampling_rate)
                             - 1024
-                        )  # onnxの場合は入力長固(crossfadeの1024は仮) # NOQA
+                        )  # input length fixed for ONNX (crossfade's 1024 is provisional) # NOQA
         elif key in self.settings.floatData:
             setattr(self.settings, key, float(val))
         elif key in self.settings.strData:
@@ -241,18 +241,18 @@ class MMVCv15(VoiceChangerModel):
         crossfadeSize: int,
         solaSearchFrame: int = 0,
     ):
-        # maxInputLength を更新(ここでやると非効率だが、とりあえず。)
+        # Update maxInputLength (doing it here is inefficient, but for now)
         if self.slotInfo.isONNX:
             self.settings.maxInputLength = (
                 self.onxx_input_length - crossfadeSize - solaSearchFrame
-            )  # onnxの場合は入力長固(crossfadeの1024は仮) # NOQA get_infoで返る値。この関数内の処理では使わない。
+            )  # input length fixed for ONNX (crossfade's 1024 is provisional) # NOQA Value returned by get_info, not used in this function's processing.
 
         newData = newData.astype(np.float32) / self.hps.data.max_wav_value
 
         if self.audio_buffer is not None:
             self.audio_buffer = np.concatenate(
                 [self.audio_buffer, newData], 0
-            )  # 過去のデータに連結
+            )  # Concatenate with past data
         else:
             self.audio_buffer = newData
 
@@ -260,17 +260,17 @@ class MMVCv15(VoiceChangerModel):
 
         # if convertSize < 8192:
         #     convertSize = 8192
-        if convertSize % self.hps.data.hop_length != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        if convertSize % self.hps.data.hop_length != 0:  # Compensate, since truncation occurs at the model output hop size.
             convertSize = convertSize + (
                 self.hps.data.hop_length - (convertSize % self.hps.data.hop_length)
             )
 
-        # ONNX は固定長
+        # ONNX uses a fixed length
         if self.slotInfo.isONNX:
             convertSize = self.onxx_input_length
 
         convertOffset = -1 * convertSize
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to be converted
 
         f0 = self._get_f0(self.settings.f0Detector, self.audio_buffer)  # torch
         f0 = (f0 * self.settings.f0Factor).unsqueeze(0).unsqueeze(0)

@@ -45,7 +45,7 @@ def _export2onnx(input_model, output_model, output_model_simple, is_half, metada
 
 
 
-    # EnumInferenceTypesのままだとシリアライズできないのでテキスト化
+    # EnumInferenceTypes cannot be serialized as-is, so convert it to text
     if metadata["modelType"] == EnumInferenceTypes.pyTorchRVC.value:
         net_g_onnx = SynthesizerTrnMs256NSFsid_ONNX(*cpt["config"], is_half=is_half)
     elif metadata["modelType"] == EnumInferenceTypes.pyTorchWebUI.value:

@@ -27,8 +27,8 @@ class FairseqHubert(Embedder):
     ) -> torch.Tensor:
         padding_mask = torch.BoolTensor(feats.shape).to(self.dev).fill_(False)
 
-        # オリジナル_v1は L9にfinal_projをかけていた。(-> 256)
-        # オリジナル_v2は L12にfinal_projをかけない。(-> 768)
+        # The original _v1 applied final_proj to L9.(-> 256)
+        # The original _v2 does not apply final_proj to L12.(-> 768)
 
         inputs = {
             "source": feats.to(self.dev),

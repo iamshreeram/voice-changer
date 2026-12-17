@@ -38,7 +38,7 @@ class CrepePitchExtractor(PitchExtractor):
             device=self.device,
             return_periodicity=True,
         )
-        f0 = torchcrepe.filter.median(f0, 3)  # 本家だとmeanですが、harvestに合わせmedianフィルタ
+        f0 = torchcrepe.filter.median(f0, 3)  # upstream uses mean, but median filter to match harvest
         pd = torchcrepe.filter.median(pd, 3)
         f0[pd < 0.1] = 0
         f0 = f0.squeeze()

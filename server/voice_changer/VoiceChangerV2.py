@@ -1,12 +1,12 @@
 """
 ■ VoiceChangerV2
-- VoiceChangerとの差分
-・リサンプル処理の無駄を省くため、VoiceChangerModelにリサンプル処理を移譲
-・前処理、メイン処理の分割を廃止(VoiceChangeModelでの無駄な型変換などを回避するため)
+- Differences from VoiceChanger
+- To avoid redundant resampling, resampling is delegated to VoiceChangerModel
+- Removed the split into preprocessing and main processing (to avoid wasteful type conversions in VoiceChangeModel, etc.)
 
-- 適用VoiceChangerModel
-・DiffusionSVC
-・RVC
+- Applicable VoiceChangerModel
+- DiffusionSVC
+- RVC
 """
 
 from typing import Any, Union
@@ -56,7 +56,7 @@ class VoiceChangerV2Settings:
 
     performance: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
 
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     intData: list[str] = field(
         default_factory=lambda: [
             "inputSampleRate",
@@ -79,7 +79,7 @@ class VoiceChangerV2(VoiceChangerIF):
     sola_buffer: AudioInOut
 
     def __init__(self, params: VoiceChangerParams):
-        # 初期化
+        # Initialize
         self.settings = VoiceChangerV2Settings()
         self.currentCrossFadeOffsetRate = 0.0
         self.currentCrossFadeEndRate = 0.0
@@ -199,7 +199,7 @@ class VoiceChangerV2(VoiceChangerIF):
 
             logger.info(f"Generated Strengths: for prev:{self.np_prev_strength.shape}, for cur:{self.np_cur_strength.shape}")
 
-            # ひとつ前の結果とサイズが変わるため、記録は消去する。
+            # Since the size differs from the previous result, clear the record.
             if hasattr(self, "np_prev_audio1") is True:
                 delattr(self, "np_prev_audio1")
             if hasattr(self, "sola_buffer") is True:
@@ -288,7 +288,7 @@ class VoiceChangerV2(VoiceChangerIF):
 
             mainprocess_time = t.secs
 
-            # 後処理
+            # Postprocessing
             with Timer2("post-process", False) as t:
                 result = result.astype(np.int16)
 
@@ -335,7 +335,7 @@ class VoiceChangerV2(VoiceChangerIF):
             logger.warn("[Voice Changer] Voice Changer is not selected. Wait a bit and if there is no improvement, please re-select vc.")
             return np.zeros(1).astype(np.int16), [0, 0, 0]
         except DeviceCannotSupportHalfPrecisionException:
-            # RVC.pyでfallback処理をするので、ここはダミーデータ返すだけ。
+            # Fallback is handled in RVC.py, so this only returns dummy data.
             return np.zeros(1).astype(np.int16), [0, 0, 0]
         except PipelineNotInitializedException:
             logger.warn("[Voice Changer] Waiting generate pipeline...")

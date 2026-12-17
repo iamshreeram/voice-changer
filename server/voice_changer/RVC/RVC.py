@@ -42,14 +42,14 @@ class RVC(VoiceChangerModel):
     def initialize(self):
         logger.info("[Voice Changer][RVC] Initializing... ")
 
-        # pipelineの生成
+        # Generate pipeline
         try:
             self.pipeline = createPipeline(self.slotInfo, self.settings.gpu, self.settings.f0Detector)
         except PipelineCreateException as e:  # NOQA
             logger.error("[Voice Changer] pipeline create failed. check your model is valid.")
             return
 
-        # その他の設定
+        # Other settings
         self.settings.tran = self.slotInfo.defaultTune
         self.settings.indexRatio = self.slotInfo.defaultIndexRatio
         self.settings.protect = self.slotInfo.defaultProtect
@@ -92,11 +92,11 @@ class RVC(VoiceChangerModel):
         crossfadeSize: int,
         solaSearchFrame: int = 0,
     ):
-        newData = newData.astype(np.float32) / 32768.0  # RVCのモデルのサンプリングレートで入ってきている。（extraDataLength, Crossfade等も同じSRで処理）(★１)
-        # ↑newData.shape[0]//sampleRate でデータ秒数。これに16000かけてhubertの世界でのデータ長。これにhop数(160)でわるとfeatsのデータサイズになる。
+        newData = newData.astype(np.float32) / 32768.0  # Arrives at the RVC model's sampling rate. (extraDataLength, Crossfade, etc. are also processed at the same SR) (★1)
+        # ↑newData.shape[0]//sampleRate is the duration in seconds. Multiply by 16000 to get the data length in the hubert domain; dividing that by the hop count (160) gives the feats data size.
         new_feature_length = newData.shape[0] * 100 // self.slotInfo.samplingRate
         if self.audio_buffer is not None:
-            # 過去のデータに連結
+            # Concatenate with past data
             self.audio_buffer = np.concatenate([self.audio_buffer, newData], 0)
             if self.slotInfo.f0:
                 self.pitchf_buffer = np.concatenate([self.pitchf_buffer, np.zeros(new_feature_length)], 0)
@@ -109,11 +109,11 @@ class RVC(VoiceChangerModel):
 
         convertSize = inputSize + crossfadeSize + solaSearchFrame + self.settings.extraConvertSize
 
-        if convertSize % 128 != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        if convertSize % 128 != 0:  # Pad to compensate for truncation at the model output hop size.
             convertSize = convertSize + (128 - (convertSize % 128))
         outSize = convertSize - self.settings.extraConvertSize
 
-        # バッファがたまっていない場合はzeroで補う
+        # Pad with zeros while the buffer is not yet full
         if self.audio_buffer.shape[0] < convertSize:
             self.audio_buffer = np.concatenate([np.zeros([convertSize]), self.audio_buffer])
             if self.slotInfo.f0:
@@ -122,12 +122,12 @@ class RVC(VoiceChangerModel):
 
         convertOffset = -1 * convertSize
         featureOffset = -convertSize * 100 // self.slotInfo.samplingRate
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to convert
         if self.slotInfo.f0:
             self.pitchf_buffer = self.pitchf_buffer[featureOffset:]
         self.feature_buffer = self.feature_buffer[featureOffset:]
 
-        # 出力部分だけ切り出して音量を確認。(TODO:段階的消音にする)
+        # Crop only the output part and check its volume. (TODO: switch to gradual muting)
         cropOffset = -1 * (inputSize + crossfadeSize)
         cropEnd = -1 * (crossfadeSize)
         crop = self.audio_buffer[cropOffset:cropEnd]
@@ -176,7 +176,7 @@ class RVC(VoiceChangerModel):
                 f0_up_key,
                 index_rate,
                 if_f0,
-                self.settings.extraConvertSize / self.slotInfo.samplingRate if self.settings.silenceFront else 0.,  # extaraDataSizeの秒数。RVCのモデルのサンプリングレートで処理(★１)。
+                self.settings.extraConvertSize / self.slotInfo.samplingRate if self.settings.silenceFront else 0.,  # extaraDataSize in seconds, processed at the RVC model's sampling rate (★1).
                 embOutputLayer,
                 useFinalProj,
                 repeat,

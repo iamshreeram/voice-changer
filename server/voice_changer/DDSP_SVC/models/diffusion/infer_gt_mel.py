@@ -24,11 +24,11 @@ class DiffGtMel:
 
     def check_args(self, args1, args2):
         if args1.data.block_size != args2.data.block_size:
-            raise ValueError("DDSP与DIFF模型的block_size不一致")
+            raise ValueError("DDSP and DIFF model block_size mismatch")
         if args1.data.sampling_rate != args2.data.sampling_rate:
-            raise ValueError("DDSP与DIFF模型的sampling_rate不一致")
+            raise ValueError("DDSP and DIFF model sampling_rate mismatch")
         if args1.data.encoder != args2.data.encoder:
-            raise ValueError("DDSP与DIFF模型的encoder不一致")
+            raise ValueError("DDSP and DIFF model encoder mismatch")
         return True
 
     def __call__(self, audio, f0, hubert, volume, acc=1, spk_id=1, k_step=0, method="pndm", spk_mix_dict=None, start_frame=0):

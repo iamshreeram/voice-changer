@@ -9,18 +9,18 @@ export type StateControlCheckbox = {
 
 export const useStateControlCheckbox = (className: string, changeCallback?: (newVal: boolean) => void): StateControlCheckbox => {
     const currentValForTriggerCallbackRef = useRef<boolean>(false);
-    // (4) トリガチェックボックス
+    // (4) Trigger checkbox
     const callback = useMemo(() => {
         console.log("generate callback function", className);
         return (newVal: boolean) => {
             if (!changeCallback) {
                 return;
             }
-            //  値が同じときはスルー (== 初期値(undefined)か、値が違ったのみ発火)
+            //  Skip when the value is the same (== initial value (undefined), or fire only when the value differs)
             if (currentValForTriggerCallbackRef.current === newVal) {
                 return;
             }
-            // 初期値(undefined)か、値が違ったのみ発火
+            // Fire only on initial value (undefined) or when the value differs
             currentValForTriggerCallbackRef.current = newVal;
             changeCallback(currentValForTriggerCallbackRef.current);
         };
@@ -44,7 +44,7 @@ export const useStateControlCheckbox = (className: string, changeCallback?: (new
 
     useEffect(() => {
         const checkboxes = document.querySelectorAll(`.${className}`);
-        // (1) On/Off同期
+        // (1) On/Off sync
         checkboxes.forEach((x) => {
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
             // @ts-ignore
@@ -52,7 +52,7 @@ export const useStateControlCheckbox = (className: string, changeCallback?: (new
                 updateState(ev.target.checked);
             };
         });
-        // (2) 全エレメントoff
+        // (2) Turn off all elements
         const removers = document.querySelectorAll(`.${className}-remover`);
         removers.forEach((x) => {
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -65,7 +65,7 @@ export const useStateControlCheckbox = (className: string, changeCallback?: (new
         });
     }, []);
 
-    // (3) ステート変更
+    // (3) State change
     const updateState = useMemo(() => {
         return (newVal: boolean) => {
             const currentCheckboxes = document.querySelectorAll(`.${className}`);

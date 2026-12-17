@@ -8,17 +8,17 @@ from pathlib import Path
 def train_index(path):
     import faiss
     # from: RVC https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI
-    # 获取文件列表
+    # Get the file list
     listdir_res = []
     for file in os.listdir(path):
         listdir_res.append(os.path.join(path, file))
     npys = []
-    # 读取文件
+    # Read file
     print(" [INFO] Loading the Units files...")
     for name in tqdm(sorted(listdir_res)):
         phone = np.load(name)
         npys.append(phone)
-    # 正式内容
+    # Actual content
     big_npy = np.concatenate(npys, 0)
     big_npy_idx = np.arange(big_npy.shape[0])
     np.random.shuffle(big_npy_idx)

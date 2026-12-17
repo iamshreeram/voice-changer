@@ -1,9 +1,9 @@
 
-export const AUDIO_ELEMENT_FOR_PLAY_RESULT = "audio-result"  // 変換後の出力用プレイヤー
-export const AUDIO_ELEMENT_FOR_PLAY_MONITOR = "audio-monitor"  //  変換後のモニター用プレイヤー
-export const AUDIO_ELEMENT_FOR_TEST_ORIGINAL = "audio-test-original"  // ??? 使ってないかも。
-export const AUDIO_ELEMENT_FOR_TEST_CONVERTED = "audio-test-converted" // ファイルインプットのコントロール
-export const AUDIO_ELEMENT_FOR_TEST_CONVERTED_ECHOBACK = "audio-test-converted-echoback"  // ファイルインプットのエコーバック
+export const AUDIO_ELEMENT_FOR_PLAY_RESULT = "audio-result"  // Player for converted output
+export const AUDIO_ELEMENT_FOR_PLAY_MONITOR = "audio-monitor"  //  Player for converted monitor output
+export const AUDIO_ELEMENT_FOR_TEST_ORIGINAL = "audio-test-original"  // ??? Might not be used.
+export const AUDIO_ELEMENT_FOR_TEST_CONVERTED = "audio-test-converted" // File input control
+export const AUDIO_ELEMENT_FOR_TEST_CONVERTED_ECHOBACK = "audio-test-converted-echoback"  // File input echo-back
 
 export const AUDIO_ELEMENT_FOR_SAMPLING_INPUT = "body-wav-container-wav-input"
 export const AUDIO_ELEMENT_FOR_SAMPLING_OUTPUT = "body-wav-container-wav-output"

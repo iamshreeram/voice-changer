@@ -20,7 +20,7 @@ def createPipeline(modelSlot: DiffusionSVCModelSlot, gpu: int, f0Detector: str, 
     # half = DeviceManager.get_instance().halfPrecisionAvailable(gpu)
     half = False
 
-    # Inferencer 生成
+    # Create Inferencer
     try:        
         modelPath = os.path.join(vcparams.model_dir, str(modelSlot.slotIndex), os.path.basename(modelSlot.modelFile))
         inferencer = InferencerManager.getInferencer(modelSlot.modelType, modelPath, gpu)
@@ -29,7 +29,7 @@ def createPipeline(modelSlot: DiffusionSVCModelSlot, gpu: int, f0Detector: str, 
         traceback.print_exc()
         raise PipelineCreateException("[Voice Changer] exception! loading inferencer")
 
-    # Embedder 生成
+    # Create Embedder
     try:
         embedder = EmbedderManager.getEmbedder(
             modelSlot.embedder,

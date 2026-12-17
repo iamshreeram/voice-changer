@@ -140,25 +140,25 @@ class Pipeline(object):
 
         enablePipelineTimer = False
         with Timer2("Pipeline-Exec", enablePipelineTimer) as t:  # NOQA
-            # 16000のサンプリングレートで入ってきている。以降この世界は16000で処理。
-            # self.t_pad = self.sr * repeat  # 1秒
-            # self.t_pad_tgt = self.targetSR * repeat  # 1秒　出力時のトリミング(モデルのサンプリングで出力される)
+            # Input arrives at a 16000 sampling rate. From here on, everything is processed at 16000.
+            # self.t_pad = self.sr * repeat  # 1 sec
+            # self.t_pad_tgt = self.targetSR * repeat  # 1 sec; trim on output (output is at the model's sampling rate)
             audio = audio.unsqueeze(0)
 
-            quality_padding_sec = (repeat * (audio.shape[1] - 1)) / self.sr  # padding(reflect)のサイズは元のサイズより小さい必要がある。
+            quality_padding_sec = (repeat * (audio.shape[1] - 1)) / self.sr  # padding(reflect) size must be smaller than the original size.
 
-            self.t_pad = round(self.sr * quality_padding_sec)  # 前後に音声を追加
-            self.t_pad_tgt = round(self.targetSR * quality_padding_sec)  # 前後に音声を追加　出力時のトリミング(モデルのサンプリングで出力される)
+            self.t_pad = round(self.sr * quality_padding_sec)  # Add audio before and after
+            self.t_pad_tgt = round(self.targetSR * quality_padding_sec)  # Add audio before and after; trim on output (output is at the model's sampling rate)
             audio_pad = F.pad(audio, (self.t_pad, self.t_pad), mode="reflect").squeeze(0)
             p_len = audio_pad.shape[0] // self.window
             sid = torch.tensor(sid, device=self.device).unsqueeze(0).long()
 
-            # # RVC QualityがOnのときにはsilence_frontをオフに。
+            # # Turn off silence_front when RVC Quality is On.
             # silence_front = silence_front if repeat == 0 else 0
             # pitchf = pitchf if repeat == 0 else np.zeros(p_len)
             # out_size = out_size if repeat == 0 else None
 
-            # tensor型調整
+            # Adjust tensor type
             feats = audio_pad
             if feats.dim() == 2:  # double channels
                 feats = feats.mean(-1)
@@ -166,7 +166,7 @@ class Pipeline(object):
             feats = feats.view(1, -1)
 
             t.record("pre-process")
-            # ピッチ検出
+            # Pitch detection
             pitch, pitchf = self.extractPitch(audio_pad, if_f0, pitchf, f0_up_key, silence_front)
             t.record("extract-pitch")
 
@@ -178,7 +178,7 @@ class Pipeline(object):
             # if protect < 0.5 and search_index:
             #     feats0 = feats.clone()
 
-            # ピッチサイズ調整
+            # Adjust pitch size
             p_len = audio_pad.shape[0] // self.window
             if feats.shape[1] < p_len:
                 p_len = feats.shape[1]
@@ -204,7 +204,7 @@ class Pipeline(object):
             p_len = torch.tensor([feats_len], device=self.device).long()
 
             t.record("mid-precess")
-            # 推論実行
+            # Run inference
             audio1 = self.infer(feats, p_len, pitch, pitchf, sid, out_size)
             t.record("infer")
 
@@ -217,8 +217,8 @@ class Pipeline(object):
             del p_len, pitch, pitchf, feats
             # torch.cuda.empty_cache()
 
-            # inferで出力されるサンプリングレートはモデルのサンプリングレートになる。
-            # pipelineに（入力されるときはhubertように16k）
+            # The sampling rate output by infer is the model's sampling rate.
+            # pipeline input (16k for hubert)
             if self.t_pad_tgt != 0:
                 offset = self.t_pad_tgt
                 end = -1 * self.t_pad_tgt
