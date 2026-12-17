@@ -13,7 +13,7 @@ const AppStateProviderWrapper = () => {
 
     if (!applicationSetting || !firstTach) {
         const clearSetting = () => {
-            const result = window.confirm('Initialize settings.');
+            const result = window.confirm('Reset settings?');
             if (result) {
                 applicationSetting.clearSetting()
                 location.reload()
@@ -26,7 +26,7 @@ const AppStateProviderWrapper = () => {
                     <p>This app is a recording app for speech synthesis.</p>
                     <p>It runs entirely on the client. No data is uploaded to the server. Data is stored in the browser.</p>
                     <p>
-                        Source code and usage instructions are available
+                        Source code and usage instructions are available&nbsp;
                         <a href="https://github.com/w-okada/voice-changer" target="_blank" rel="noopener noreferrer">here.</a>
                     </p>
                     <p className="front-description-strong">If you find this useful and would like to buy me a coffee, please support me here. </p>
@@ -52,7 +52,7 @@ const AppStateProviderWrapper = () => {
                         <a href="https://github.com/isletennos/MMVC_Trainer" target="_blank">
                             MMVC
                         </a>
-                        is the target, so recording is set to 48000Hz, 16-bit.
+                        &nbsp;is the target, so recording is set to 48000Hz, 16-bit.
                     </p>
                     <p>
                         (Converted internally to 24000Hz on export.)
