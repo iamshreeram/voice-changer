@@ -2,9 +2,7 @@ from torch import device
 
 from const import EmbedderType
 from voice_changer.RVC.embedder.Embedder import Embedder
-from voice_changer.RVC.embedder.FairseqContentvec import FairseqContentvec
-from voice_changer.RVC.embedder.FairseqHubert import FairseqHubert
-from voice_changer.RVC.embedder.FairseqHubertJp import FairseqHubertJp
+# fairseq is imported lazily (inside loadEmbedder) so the ONNX embedders work without it installed.
 from voice_changer.RVC.embedder.OnnxContentvec import OnnxContentvec
 from voice_changer.RVC.embedder.Whisper import Whisper
 from voice_changer.utils.VoiceChangerParams import VoiceChangerParams
@@ -37,6 +35,8 @@ class EmbedderManager:
     @classmethod
     def loadEmbedder(cls, embederType: EmbedderType, isHalf: bool, dev: device) -> Embedder:
         if embederType == "hubert_base":
+            from voice_changer.RVC.embedder.FairseqHubert import FairseqHubert
+
             try:
                 if cls.params.content_vec_500_onnx_on is False:
                     raise Exception("[Voice Changer][Embedder] onnx is off")
@@ -47,9 +47,13 @@ class EmbedderManager:
                 file = cls.params.hubert_base
                 return FairseqHubert().loadModel(file, dev, isHalf)
         elif embederType == "hubert-base-japanese":
+            from voice_changer.RVC.embedder.FairseqHubertJp import FairseqHubertJp
+
             file = cls.params.hubert_base_jp
             return FairseqHubertJp().loadModel(file, dev, isHalf)
         elif embederType == "contentvec":
+            from voice_changer.RVC.embedder.FairseqContentvec import FairseqContentvec
+
             try:
                 if cls.params.content_vec_500_onnx_on is False:
                     raise Exception("[Voice Changer][Embedder] onnx is off")
@@ -63,4 +67,7 @@ class EmbedderManager:
             file = cls.params.whisper_tiny
             return Whisper().loadModel(file, dev, isHalf)
         else:
+            from voice_changer.RVC.embedder.FairseqHubert import FairseqHubert
+
+            file = cls.params.hubert_base
             return FairseqHubert().loadModel(file, dev, isHalf)

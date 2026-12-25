@@ -14,9 +14,24 @@ class OnnxRVCInferencer(Inferencer):
             onnxProviderOptions,
         ) = DeviceManager.get_instance().getOnnxExecutionProvider(gpu)
 
-        onnx_session = onnxruntime.InferenceSession(
-            file, providers=onnxProviders, provider_options=onnxProviderOptions
-        )
+        import os
+
+        sess_options = onnxruntime.SessionOptions()
+        _threads = int(os.environ.get("VC_ORT_THREADS", "0"))  # 0 = onnxruntime default
+        if _threads > 0:
+            sess_options.intra_op_num_threads = _threads
+        # Apple Silicon: run the heavy voice generator on the Mac GPU through CoreML (about 2x faster than CPU).
+        # Set VC_COREML=0 to turn this off.
+        if gpu >= 0 and "CoreMLExecutionProvider" in onnxruntime.get_available_providers() and os.environ.get("VC_COREML", "1") != "0":
+            onnxProviders = [
+                ("CoreMLExecutionProvider", {"MLComputeUnits": "CPUAndGPU", "ModelFormat": "MLProgram"}),
+                "CPUExecutionProvider",
+            ]
+            onnx_session = onnxruntime.InferenceSession(file, sess_options=sess_options, providers=onnxProviders)
+        else:
+            onnx_session = onnxruntime.InferenceSession(
+                file, sess_options=sess_options, providers=onnxProviders, provider_options=onnxProviderOptions
+            )
 
         # check half-precision
         first_input_type = onnx_session.get_inputs()[0].type

@@ -208,7 +208,10 @@ class Pipeline(object):
                 # recover silient font
                 npy = np.concatenate([np.zeros([npyOffset, npy.shape[1]], dtype=np.float32), feature[:npyOffset:2].astype("float32"), npy])[-feats.shape[1]:]
                 feats = torch.from_numpy(npy).unsqueeze(0).to(self.device) * index_rate + (1 - index_rate) * feats
-            feats = F.interpolate(feats.permute(0, 2, 1), scale_factor=2).permute(0, 2, 1)
+            # Double the frame rate (nearest-neighbour). Done on the CPU with repeat_interleave: F.interpolate on a permuted
+            # (non-contiguous) tensor returns scrambled values on Apple's MPS backend, which made the converted voice unintelligible.
+            _feats_dev = feats.device
+            feats = torch.repeat_interleave(feats.cpu(), 2, dim=1).to(_feats_dev)
             if protect < 0.5 and search_index:
                 feats0 = feats.clone()
 
