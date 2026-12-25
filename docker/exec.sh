@@ -14,18 +14,18 @@ echo "PARAMS: $PARAMS"
 echo "------"
 
 #cd /voice-changer-internal/voice-change-service
-# 起動
+# Start
 if  [ "${MODE}" = "MMVC" ] ; then
     # if [[ -e /resources/setting.json ]]; then
-    #     echo "指定された設定(setting.json)を使用します。"
+    #     echo "Using the specified settings (setting.json)."
     #     cp /resources/setting.json ../frontend/dist/assets/setting.json
     # fi
 
-    # find /resources/ -type f -name "config.json" | xargs -I{} sh -c 'echo "config.jsonをコピーします。" && cp {} ./'
-    find /resources/ -type f -name "*.pth"       | xargs -I{} sh -c 'echo "`basename {}`をコピーします。" && cp {} ./'
-    find /resources/ -type f -name "*.onnx"       | xargs -I{} sh -c 'echo "`basename {}`をコピーします。" && cp {} ./'
+    # find /resources/ -type f -name "config.json" | xargs -I{} sh -c 'echo "Copying config.json." && cp {} ./'
+    find /resources/ -type f -name "*.pth"       | xargs -I{} sh -c 'echo "Copying `basename {}`." && cp {} ./'
+    find /resources/ -type f -name "*.onnx"       | xargs -I{} sh -c 'echo "Copying `basename {}`." && cp {} ./'
 
-    echo "MMVCを起動します"
+    echo "Starting MMVC"
     python3 MMVCServerSIO.py -t MMVC $PARAMS #2>stderr.txt
 
 elif [ "${MODE}" = "TRAIN" ] ; then

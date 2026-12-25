@@ -87,11 +87,11 @@ class DilatedCausalConv1d(nn.Module):
 
 class CausalConvTranspose1d(nn.Module):
     """
-    padding = 0, dilation = 1のとき
+    when padding = 0, dilation = 1
 
     Lout = (Lin - 1) * stride + kernel_rate * stride + output_padding
     Lout = Lin * stride + (kernel_rate - 1) * stride + output_padding
-    output_paddingいらないね
+    output_padding is not needed
     """
     def __init__(self, in_channels, out_channels, kernel_rate=3, stride=1, groups=1):
         super(CausalConvTranspose1d, self).__init__()

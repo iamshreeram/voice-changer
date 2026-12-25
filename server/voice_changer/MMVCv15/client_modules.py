@@ -9,7 +9,7 @@ hann_window = {}
 
 
 def convert_continuos_f0(f0, f0_size):
-    # 正式版チェックOK
+    # official version check OK
     # get start and end of f0
     if (f0 == 0).all():
         return np.zeros((f0_size,))
@@ -31,7 +31,7 @@ def convert_continuos_f0(f0, f0_size):
 
 
 def spectrogram_torch(y, n_fft, sampling_rate, hop_size, win_size, center=False):
-    # 正式版チェックOK
+    # official version check OK
     if torch.min(y) < -1.:
         print('min value is ', torch.min(y))
     if torch.max(y) > 1.:
@@ -54,7 +54,7 @@ def spectrogram_torch(y, n_fft, sampling_rate, hop_size, win_size, center=False)
 
 
 def get_hparams_from_file(config_path):
-    # 正式版チェックOK
+    # official version check OK
     with open(config_path, "r", encoding="utf-8") as f:
         data = f.read()
     config = json.loads(data)
@@ -64,7 +64,7 @@ def get_hparams_from_file(config_path):
 
 
 class HParams():
-    # 正式版チェックOK
+    # official version check OK
     def __init__(self, **kwargs):
         for k, v in kwargs.items():
             if type(v) == dict:
@@ -97,7 +97,7 @@ class HParams():
 
 
 def load_checkpoint(checkpoint_path, model, optimizer=None):
-    # 正式版チェックOK
+    # official version check OK
     assert os.path.isfile(checkpoint_path), f"No such file or directory: {checkpoint_path}"
     checkpoint_dict = torch.load(checkpoint_path, map_location='cpu')
     iteration = checkpoint_dict['iteration']

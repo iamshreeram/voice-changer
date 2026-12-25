@@ -22,16 +22,16 @@ logger = VoiceChangaerLogger.get_instance().getLogger()
 
 @dataclass
 class LLVCSetting:
-    # Crossfade(CF), Resample(RE) 組み合わせ
-    # CF:True, RE:True -> ブラウザで使える
-    # CF:True, RE:False -> N/A, 必要のない設定。（Resampleしないと音はぶつぶつしない。)
-    # CF:False, RE:True -> N/A, 音にぷつぷつが乗るのでNG（client, server両モードでNGだった）
-    # CF:False, RE:False -> 再生側が16Kに対応していればよい。
+    # Crossfade(CF), Resample(RE) combinations
+    # CF:True, RE:True -> usable in browser
+    # CF:True, RE:False -> N/A, unnecessary setting. (Without Resample, the audio does not crackle.)
+    # CF:False, RE:True -> NG, crackling noise is added to the audio (was NG in both client and server modes)
+    # CF:False, RE:False -> The playback side just needs to support 16K.
 
     crossfade: bool = True
     resample: bool = True
 
-    # 変更可能な変数だけ列挙
+    # List only the variables that can be changed
     intData: list[str] = field(default_factory=lambda: [])
     floatData: list[str] = field(default_factory=lambda: [])
     strData: list[str] = field(default_factory=lambda: [])
@@ -52,12 +52,12 @@ class LLVC(VoiceChangerModel):
         self.slotInfo = slotInfo
         self.modelSlotManager = ModelSlotManager.get_instance(self.params.model_dir)
 
-        # # クロスフェード・リサンプリング設定
-        # ## 16Kで出力するモード
+        # # Crossfade and resampling settings
+        # ## Mode that outputs at 16K
         # self.settings.crossfade = False
         # self.settings.resample = False
 
-        ## 48Kで出力するモード
+        ## Mode that outputs at 48K
         self.settings.crossfade = True
         self.settings.resample = True
 
@@ -101,19 +101,19 @@ class LLVC(VoiceChangerModel):
         self.upsampler = torchaudio.transforms.Resample(self.processingSampleRate, self.outputSampleRate)
 
     def _preprocess(self, waveform: AudioInOutFloat, srcSampleRate: int) -> AudioInOutFloat:
-        """データ前処理(torch independent)
-        ・マルチディメンション処理
-        ・リサンプリング( 入力sr -> 16K)
-        ・バターフィルタ
+        """Data preprocessing (torch independent)
+        - Multi-dimension processing
+        - Resampling (input sr -> 16K)
+        - Butterworth filter
         Args:
-            waveform: AudioInOutFloat: 入力音声
-            srcSampleRate: int: 入力音声のサンプルレート
+            waveform: AudioInOutFloat: input audio
+            srcSampleRate: int: sample rate of input audio
 
         Returns:
-            waveform: AudioInOutFloat: 前処理後の音声(1ch, 16K, np.ndarray)
+            waveform: AudioInOutFloat: preprocessed audio(1ch, 16K, np.ndarray)
 
         Raises:
-            OSError: ファイル指定が失敗している場合
+            OSError: file specification has failed
 
         """
         if waveform.ndim == 2:  # double channels
@@ -130,40 +130,40 @@ class LLVC(VoiceChangerModel):
             sola_search_frame16k = math.ceil((sola_search_frame / self.outputSampleRate) * self.processingSampleRate)
 
             with Timer2("mainPorcess timer", False) as t:
-                # 起動パラメータ
+                # Startup parameters
                 # vcParams = VoiceChangerParamsManager.get_instance().params
 
-                # リサンプリングとバターフィルタ (torch independent)
+                # Resampling and Butterworth filter (torch independent)
                 receivedData = receivedData.astype(np.float32) / 32768.0
                 waveformFloat = self._preprocess(receivedData, self.inputSampleRate)
                 # print(f"input audio shape 48k:{receivedData.shape} -> 16K:{waveformFloat.shape}")
 
-                # 推論
+                # Inference
                 audio1 = self.inferencer.infer(waveformFloat)
                 audio1 = audio1.detach().cpu().numpy()
                 # print(f"infered shape: in:{waveformFloat.shape} -> out:{ audio1.shape}")
 
-                # クロスフェード洋データ追加とリサンプリング
+                # Add crossfade data and resample
                 if self.settings.crossfade is False and self.settings.resample is False:
-                    # 変換後そのまま返却(クロスフェードしない)
+                    # Return converted audio as-is (no crossfade)
                     new_audio = audio1
                     new_audio = (new_audio * 32767.5).astype(np.int16)
                     return new_audio
 
-                # (1) クロスフェード部分の追加
+                # (1) Add crossfade portion
                 crossfade_audio_length = audio1.shape[0] + crossfade_frame16k + sola_search_frame16k
                 if self.prev_audio1 is not None:
                     new_audio = np.concatenate([self.prev_audio1, audio1])
                 else:
                     new_audio = audio1
-                self.prev_audio1 = new_audio[-crossfade_audio_length:]  # 次回のクロスフェード用に保存
-                # (2) リサンプル
+                self.prev_audio1 = new_audio[-crossfade_audio_length:]  # Save for the next crossfade
+                # (2) Resample
                 if self.outputSampleRate != self.processingSampleRate:
                     new_audio = resampy.resample(new_audio, self.processingSampleRate, self.outputSampleRate)
                     # new_audio = self.upsampler(torch.from_numpy(new_audio)).numpy()
                     # new_audio = np.repeat(new_audio, 3)
 
-                # バッファリング。⇒ 最上位(crossfade完了後)で行う必要があるのでとりあえずペンディング
+                # Buffering: must be done at the top level (after crossfade completes), so pending for now
                 # if self.result_buff is None:
                 #     self.result_buff = new_audio
                 # else:

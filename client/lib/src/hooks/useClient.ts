@@ -15,7 +15,7 @@ export type UseClientProps = {
 export type ClientState = {
     initialized: boolean;
     setting: ClientSetting;
-    // 各種設定I/Fへの参照
+    // Reference to various settings I/F
     setVoiceChangerClientSetting: (_voiceChangerClientSetting: VoiceChangerClientSetting) => void;
     setServerUrl: (url: string) => void;
     start: () => Promise<void>;
@@ -36,18 +36,18 @@ export type ClientState = {
     serverSetting: ServerSettingState;
     indexedDBState: IndexedDBStateAndMethod;
 
-    // モニタリングデータ
+    // Monitoring data
     bufferingTime: number;
     volume: number;
     performance: PerformanceData;
     updatePerformance: (() => Promise<void>) | null;
     // setClientType: (val: ClientType) => void
 
-    // 情報取得
+    // Get information
     getInfo: () => Promise<void>;
-    // 設定クリア
+    // Clear settings
     clearSetting: () => Promise<void>;
-    // AudioOutputElement  設定
+    // AudioOutputElement  settings
     setAudioOutputElementId: (elemId: string) => void;
     setAudioMonitorElementId: (elemId: string) => void;
 
@@ -71,10 +71,10 @@ const InitialPerformanceData: PerformanceData = {
 export const useClient = (props: UseClientProps): ClientState => {
     const [initialized, setInitialized] = useState<boolean>(false);
     const [setting, setSetting] = useState<ClientSetting>(DefaultClientSettng);
-    // (1-1) クライアント
+    // (1-1) Client
     const voiceChangerClientRef = useRef<VoiceChangerClient | null>(null);
     const [voiceChangerClient, setVoiceChangerClient] = useState<VoiceChangerClient | null>(voiceChangerClientRef.current);
-    //// クライアント初期化待ち用フラグ
+    //// Flag for waiting on client initialization
     const initializedResolveRef = useRef<(value: void | PromiseLike<void>) => void>();
     const initializedPromise = useMemo(() => {
         return new Promise<void>((resolve) => {
@@ -82,20 +82,20 @@ export const useClient = (props: UseClientProps): ClientState => {
         });
     }, []);
 
-    // (1-2) 各種設定I/F
+    // (1-2) Settings I/F
     const voiceChangerClientSetting = useClientSetting({ voiceChangerClient, voiceChangerClientSetting: setting.voiceChangerClientSetting });
     const workletNodeSetting = useWorkletNodeSetting({ voiceChangerClient: voiceChangerClient, workletNodeSetting: setting.workletNodeSetting });
     useWorkletSetting({ voiceChangerClient, workletSetting: setting.workletSetting });
     const serverSetting = useServerSetting({ voiceChangerClient });
     const indexedDBState = useIndexedDB({ clientType: null });
 
-    // (1-3) モニタリングデータ
+    // (1-3) Monitoring data
     const [bufferingTime, setBufferingTime] = useState<number>(0);
     const [performance, setPerformance] = useState<PerformanceData>(InitialPerformanceData);
     const [volume, setVolume] = useState<number>(0);
     const [ioErrorCount, setIoErrorCount] = useState<number>(0);
 
-    //// Server Audio Deviceを使うとき、モニタリングデータはpolling
+    //// When using Server Audio Device, monitoring data is polled
     const updatePerformance = useMemo(() => {
         if (!voiceChangerClientRef.current) {
             return null;
@@ -119,16 +119,16 @@ export const useClient = (props: UseClientProps): ClientState => {
         };
     }, [voiceChangerClientRef.current]);
 
-    // (1-4) エラーステータス
+    // (1-4) Error status
     const ioErrorCountRef = useRef<number>(0);
     const resetIoErrorCount = () => {
         ioErrorCountRef.current = 0;
         setIoErrorCount(ioErrorCountRef.current);
     };
 
-    // 設定データ管理
+    // Settings data management
     const { setItem, getItem, removeItem } = useIndexedDB({ clientType: null });
-    // 設定データの更新と保存
+    // Update and save settings data
     const _setSetting = (_setting: ClientSetting) => {
         const storeData = { ..._setting };
         storeData.voiceChangerClientSetting = { ...storeData.voiceChangerClientSetting };
@@ -139,7 +139,7 @@ export const useClient = (props: UseClientProps): ClientState => {
 
         setSetting(_setting);
     };
-    // 設定データ初期化
+    // Initialize settings data
     useEffect(() => {
         if (!voiceChangerClient) {
             return;
@@ -154,7 +154,7 @@ export const useClient = (props: UseClientProps): ClientState => {
         loadCache();
     }, [voiceChangerClient]);
 
-    // (2-1) クライアント初期化処理
+    // (2-1) Client initialization
     useEffect(() => {
         const initialized = async () => {
             if (!props.audioContext) {
@@ -221,11 +221,11 @@ export const useClient = (props: UseClientProps): ClientState => {
         }
     };
 
-    // (2-2) 情報リロード
+    // (2-2) Reload information
     const getInfo = useMemo(() => {
         return async () => {
             await initializedPromise;
-            await voiceChangerClientSetting.reloadClientSetting(); // 実質的な処理の意味はない
+            await voiceChangerClientSetting.reloadClientSetting(); // Effectively no-op
             await serverSetting.reloadServerInfo();
         };
     }, [voiceChangerClientSetting.reloadClientSetting, serverSetting.reloadServerInfo]);
@@ -234,7 +234,7 @@ export const useClient = (props: UseClientProps): ClientState => {
         await removeItem("clientSetting");
     };
 
-    // 設定変更
+    // Change settings
     const setVoiceChangerClientSetting = (_voiceChangerClientSetting: VoiceChangerClientSetting) => {
         setting.voiceChangerClientSetting = _voiceChangerClientSetting;
         console.log("setting.voiceChangerClientSetting", setting.voiceChangerClientSetting);
@@ -259,7 +259,7 @@ export const useClient = (props: UseClientProps): ClientState => {
     return {
         initialized,
         setting,
-        // 各種設定I/Fへの参照
+        // Reference to various settings I/F
         setVoiceChangerClientSetting,
         setServerUrl: voiceChangerClientSetting.setServerUrl,
         start: voiceChangerClientSetting.start,
@@ -277,19 +277,19 @@ export const useClient = (props: UseClientProps): ClientState => {
         serverSetting,
         indexedDBState,
 
-        // モニタリングデータ
+        // Monitoring data
         bufferingTime,
         volume,
         performance,
         updatePerformance,
 
-        // 情報取得
+        // Get information
         getInfo,
 
-        // 設定クリア
+        // Clear settings
         clearSetting,
 
-        // AudioOutputElement  設定
+        // AudioOutputElement  settings
         setAudioOutputElementId,
         setAudioMonitorElementId,
 

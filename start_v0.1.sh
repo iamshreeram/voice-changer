@@ -27,7 +27,7 @@ SIO_PORT=8080
 
 ### 
 if [ "${MODE}" = "MMVC_TRAIN" ]; then
-    echo "トレーニングを開始します"
+    echo "Starting training"
 
     docker run -it --gpus all --shm-size=128M \
         -v `pwd`/exp/${name}/dataset:/MMVC_Trainer/dataset \
@@ -43,7 +43,7 @@ if [ "${MODE}" = "MMVC_TRAIN" ]; then
 
 elif [ "${MODE}" = "MMVC" ]; then
     if [ "${USE_GPU}" = "on" ]; then
-        echo "MMVCを起動します(with gpu)"
+        echo "Starting MMVC (with gpu)"
 
         docker run -it --gpus all --shm-size=128M \
         -v `pwd`/vc_resources:/resources \
@@ -54,7 +54,7 @@ elif [ "${MODE}" = "MMVC" ]; then
         -e VERBOSE=${VERBOSE} \
         -p ${EX_PORT}:8080 $DOCKER_IMAGE "$@"
     else
-        echo "MMVCを起動します(only cpu)"
+        echo "Starting MMVC (only cpu)"
         docker run -it --shm-size=128M \
         -v `pwd`/vc_resources:/resources \
         -e LOCAL_UID=$(id -u $USER) \
@@ -115,17 +115,17 @@ fi
 # # usage: 
 # #     For training
 # #         $0 [-t] -n <exp_name> [-b batch_size] [-r] 
-# #             -t: トレーニングモードで実行する場合に指定してください。(train)
-# #             -n: トレーニングの名前です。(name)
-# #             -b: バッチサイズです。(batchsize)
-# #             -r: トレーニング再開の場合に指定してください。(resume)
+# #             -t: Specify this to run in training mode. (train)
+# #             -n: Name of the training run. (name)
+# #             -b: Batch size. (batchsize)
+# #             -r: Specify this when resuming training. (resume)
 # #     For changing voice
 # #         $0 [-v] [-c config] [-m model] [-g on/off]
-# #             -v: ボイスチェンジャーモードで実行する場合に指定してください。(voice changer)
-# #             -c: トレーニングで使用したConfigのファイル名です。(config)
-# #             -m: トレーニング済みのモデルのファイル名です。(model)
-# #             -g: GPU使用/不使用。デフォルトはonなのでGPUを使う場合は指定不要。(gpu)
-# #             -p: port番号
+# #             -v: Specify this to run in voice changer mode. (voice changer)
+# #             -c: Config file name used for training. (config)
+# #             -m: Name of the trained model file. (model)
+# #             -g: GPU on/off. Default is on, so no need to specify it when using a GPU. (gpu)
+# #             -p: port number
 # #     For help
 # #         $0 [-h]
 # #             -h: show this help
@@ -149,7 +149,7 @@ fi
 # # port=8080
 # # escape_flag=false
 
-# # # オプション解析
+# # # Option parsing
 # # while getopts tn:b:rvc:m:g:p:hx OPT; do
 # #     case $OPT in
 # #     t) 
@@ -188,23 +188,23 @@ fi
 # # done
 
 
-# # # モード解析
+# # # Mode parsing
 # # if $training_flag && $voice_change_flag; then
-# #     warn "-t（トレーニングモード） と -v（ボイチェンモード）は同時に指定できません。"
+# #     warn "-t (training mode) and -v (voice changer mode) cannot be specified at the same time."
 # # elif $training_flag; then
-# #     echo "■■■  ト レ ー ニ ン グ モ ー ド   ■■■"
+# #     echo "■■■  T R A I N I N G   M O D E   ■■■"
 # # elif $voice_change_flag; then
-# #     echo "■■■  ボ イ チ ェ ン モ ー ド  ■■■"
+# #     echo "■■■  V O I C E   C H A N G E R   M O D E  ■■■"
 # # elif $escape_flag; then
 # #     /bin/bash
 # # else
-# #     warn "-t（トレーニングモード） と -v（ボイチェンモード）のいずれかを指定してください。"
+# #     warn "Please specify either -t (training mode) or -v (voice changer mode)."
 # # fi
 
 # if [ "${MODE}" = "MMVC_TRAIN_INITIAL" ]; then
-#     echo "トレーニングを開始します"
+#     echo "Starting training"
 # elif [ "${MODE}" = "MMVC" ]; then
-#     echo "MMVCを起動します"
+#     echo "Starting MMVC"
 
 #     docker run -it --gpus all --shm-size=128M \
 #     -v `pwd`/vc_resources:/resources \
@@ -215,11 +215,11 @@ fi
 #     -p ${port}:8080 $DOCKER_IMAGE -v -c ${config} -m ${model}
 
 # elif [ "${MODE}" = "MMVC_VERBOSE" ]; then
-#     echo "MMVCを起動します(verbose)"
+#     echo "Starting MMVC (verbose)"
 # elif [ "${MODE}" = "MMVC_CPU" ]; then
-#     echo "MMVCを起動します(CPU)"
+#     echo "Starting MMVC (CPU)"
 # elif [ "${MODE}" = "MMVC_CPU_VERBOSE" ]; then
-#     echo "MMVCを起動します(CPU)(verbose)"
+#     echo "Starting MMVC (CPU)(verbose)"
 # elif [ "${MODE}" = "SOFT_VC" ]; then
 #     echo "Start Soft-vc"
 # elif [ "${MODE}" = "SOFT_VC_VERBOSE" ]; then
@@ -233,15 +233,15 @@ fi
 
 #     For 'MMVC_TRAIN':
 #         $0 MMVC_TRAIN_INITIAL -n <exp_name> [-b batch_size] [-r] 
-#             -n: トレーニングの名前です。(name)
-#             -b: バッチサイズです。(batchsize)
-#             -r: トレーニング再開の場合に指定してください。(resume)
+#             -n: Name of the training run. (name)
+#             -b: Batch size. (batchsize)
+#             -r: Specify this when resuming training. (resume)
 #     For 'MMVC'
 #         $0 MMVC [-c config] [-m model] [-g on/off] [-p port] [-v]
-#             -c: トレーニングで使用したConfigのファイル名です。(config)
-#             -m: トレーニング済みのモデルのファイル名です。(model)
-#             -g: GPU使用/不使用。デフォルトはonなのでGPUを使う場合は指定不要。(gpu)
-#             -p: Docker からExposeするport番号
+#             -c: Config file name used for training. (config)
+#             -m: Name of the trained model file. (model)
+#             -g: GPU on/off. Default is on, so no need to specify it when using a GPU. (gpu)
+#             -p: port number exposed from Docker
 #             -v: verbose
 #     For 'SOFT_VC'
 #         $0 SOFT_VC [-c config] [-m model] [-g on/off]
@@ -254,7 +254,7 @@ fi
 
 # # if $training_flag; then
 # #     if $resume_flag; then
-# #         echo "トレーニングを再開します"
+# #         echo "Resuming training"
 # #         docker run -it --gpus all --shm-size=128M \
 # #             -v `pwd`/exp/${name}/dataset:/MMVC_Trainer/dataset \
 # #             -v `pwd`/exp/${name}/logs:/MMVC_Trainer/logs \
@@ -264,7 +264,7 @@ fi
 # #             -e LOCAL_GID=$(id -g $USER) \
 # #             -p ${TENSORBOARD_PORT}:6006 $DOCKER_IMAGE -t -b ${batch_size} -r
 # #     else
-# #         echo "トレーニングを開始します"
+# #         echo "Starting training"
 # #         docker run -it --gpus all --shm-size=128M \
 # #             -v `pwd`/exp/${name}/dataset:/MMVC_Trainer/dataset \
 # #             -v `pwd`/exp/${name}/logs:/MMVC_Trainer/logs \
@@ -278,13 +278,13 @@ fi
 
 # # if $voice_change_flag; then
 # #     if [[ -z "$config" ]]; then
-# #         warn "コンフィグファイル(-c)を指定してください"
+# #         warn "Please specify the config file (-c)"
 # #     fi
 # #     if [[ -z "$model" ]]; then
-# #         warn "モデルファイル(-m)を指定してください"
+# #         warn "Please specify the model file (-m)"
 # #     fi
 # #     if [ "${gpu}" = "on" ]; then
-# #         echo "GPUをマウントして起動します。"
+# #         echo "Mounting the GPU and starting."
 
 # #         docker run -it --gpus all --shm-size=128M \
 # #         -v `pwd`/vc_resources:/resources \
@@ -294,7 +294,7 @@ fi
 # #         -e EX_PORT=${port} \
 # #         -p ${port}:8080 $DOCKER_IMAGE -v -c ${config} -m ${model}
 # #     elif [ "${gpu}" = "off" ]; then
-# #         echo "CPUのみで稼働します。GPUは使用できません。"
+# #         echo "Running on CPU only. The GPU cannot be used."
 # #         docker run -it --shm-size=128M \
 # #         -v `pwd`/vc_resources:/resources \
 # #         -e LOCAL_UID=$(id -u $USER) \
@@ -304,7 +304,7 @@ fi
 # #         -p ${port}:8080 $DOCKER_IMAGE -v -c ${config} -m ${model}
 # #     else
 # #         echo ${gpu}
-# #         warn "-g は onかoffで指定して下さい。"
+# #         warn "Please specify -g as on or off."
         
 # #     fi
 

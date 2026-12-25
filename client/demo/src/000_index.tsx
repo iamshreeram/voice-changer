@@ -36,7 +36,7 @@ const App = () => {
 const AppStateWrapper = () => {
     const { appGuiSettingState, getGUISetting } = useAppRoot();
     const messageBuilderState = useMessageBuilder();
-    // エラーメッセージ登録
+    // Register error messages
     useMemo(() => {
         messageBuilderState.setMessage(__filename, "Problem", { ja: "ちょっと問題が起きたみたいです。", en: "Looks like there's a bit of a problem." });
         messageBuilderState.setMessage(__filename, "Problem-sub1", { ja: "このアプリで管理している情報をクリアすると回復する場合があります。", en: "" });
@@ -45,7 +45,7 @@ const AppStateWrapper = () => {
         messageBuilderState.setMessage(__filename, "Problem-action2", { ja: "初期化せずリロード", en: "Reload without initialize" });
     }, []);
 
-    // エラーバウンダリー設定
+    // Error boundary setup
     const [error, setError] = useState<{ error: Error; errorInfo: ErrorInfo | null; reason: any }>();
     const { removeDB } = useIndexedDB({ clientType: null });
 

@@ -20,7 +20,7 @@ class HarvestPitchExtractor(PitchExtractor):
 
         offset_frame_number = silence_front * sr
         start_frame = int(offset_frame_number / hop_size)  # frame
-        real_silence_front = start_frame * hop_size / sr  # 秒
+        real_silence_front = start_frame * hop_size / sr  # seconds
         audio = audio[int(np.round(real_silence_front * sr)):]
 
         f0, _ = pyworld.harvest(

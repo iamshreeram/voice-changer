@@ -56,15 +56,15 @@ module.exports = {
             patterns: [{ from: "public/favicon.ico", to: "favicon.ico" }],
         }),
 
-        // ダミーファイルコピー
-        // new CopyPlugin({ //コピーの順番で上のassetのコピーで上書きされることがあるようだ。⇒npmスクリプトで対処。
+        // Dummy file copy
+        // new CopyPlugin({ // Copy order may apparently overwrite the asset copied above; handled with an npm script.
         //     patterns: [{ from: "public/assets/gui_settings/edition_web.txt", to: "assets/gui_settings/edition.txt" }],
         // }),
-        // new CopyPlugin({ // 拡張子なしのファイルコピーはできないようだ。⇒npmスクリプトで対処。
+        // new CopyPlugin({ // Copying files without an extension apparently isn't possible; handled with an npm script.
         //     patterns: [{ from: "public/info_web.txt", to: "info" }],
         // }),
 
-        // VC用ファイルコピー
+        // VC file copy
         new CopyPlugin({
             patterns: [{ from: "./node_modules/@dannadori/voice-changer-js/dist/ort-wasm-simd.wasm", to: "ort-wasm-simd.wasm" }],
         }),

@@ -129,7 +129,7 @@ class DDSP_SVC(VoiceChangerModel):
         if self.audio_buffer is not None:
             self.audio_buffer = np.concatenate(
                 [self.audio_buffer, newData], 0
-            )  # 過去のデータに連結
+            )  # Concatenate with past data
         else:
             self.audio_buffer = newData
 
@@ -137,11 +137,11 @@ class DDSP_SVC(VoiceChangerModel):
             inputSize + crossfadeSize + solaSearchFrame + self.settings.extraConvertSize
         )
 
-        # if convertSize % self.hop_size != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        # if convertSize % self.hop_size != 0:  # Pad to compensate for truncation at the model output hop size.
         #     convertSize = convertSize + (self.hop_size - (convertSize % self.hop_size))
 
         convertOffset = -1 * convertSize
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to convert
         return (self.audio_buffer,)
 
     # def _onnx_inference(self, data):
@@ -165,19 +165,19 @@ class DDSP_SVC(VoiceChangerModel):
             pitch_extractor_type=self.settings.f0Detector,
             f0_min=50,
             f0_max=1100,
-            # safe_prefix_pad_length=0,  # TBD なにこれ？
+            # safe_prefix_pad_length=0,  # TBD (what is this?)
             safe_prefix_pad_length=self.settings.extraConvertSize
             / self.svc_model.args.data.sampling_rate,
             diff_model=self.diff_model,
-            diff_acc=self.settings.diffAcc,  # TBD なにこれ？
+            diff_acc=self.settings.diffAcc,  # TBD (what is this?)
             diff_spk_id=self.settings.diffSpkId,
             diff_use=True if self.settings.useDiff == 1 else False,
-            # diff_use_dpm=True if self.settings.useDiffDpm == 1 else False,  # TBD なにこれ？
+            # diff_use_dpm=True if self.settings.useDiffDpm == 1 else False,  # TBD (what is this?)
             method=self.settings.diffMethod,
-            k_step=self.settings.kStep,  # TBD なにこれ？
+            k_step=self.settings.kStep,  # TBD (what is this?)
             diff_silence=True
             if self.settings.useDiffSilence == 1
-            else False,  # TBD なにこれ？
+            else False,  # TBD (what is this?)
         )
 
         return _audio.cpu().numpy() * 32768.0

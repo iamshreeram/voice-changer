@@ -57,7 +57,7 @@ class DiffusionSVC(VoiceChangerModel):
         logger.info("[Voice Changer] [DiffusionSVC] Initializing... ")
         self.slotInfo = self.modelSlotManager.get_slot_info(self.slotInfo.slotIndex)
 
-        # pipelineの生成
+        # Create pipeline
         try:
             self.pipeline = createPipeline(
                 self.slotInfo,
@@ -72,7 +72,7 @@ class DiffusionSVC(VoiceChangerModel):
             )
             return
 
-        # その他の設定
+        # Other settings
         self.settings.tran = self.slotInfo.defaultTune
         self.settings.dstId = self.slotInfo.dstId
         self.settings.kStep = self.slotInfo.defaultKstep
@@ -125,14 +125,14 @@ class DiffusionSVC(VoiceChangerModel):
     ):
         newData = (
             newData.astype(np.float32) / 32768.0
-        )  # DiffusionSVCのモデルのサンプリングレートで入ってきている。（extraDataLength, Crossfade等も同じSRで処理）(★１)
+        )  # Incoming data is at the DiffusionSVC model's sampling rate. (extraDataLength, Crossfade, etc. are also processed at the same SR) (*1)
         new_feature_length = int(
             ((newData.shape[0] / self.inputSampleRate) * self.slotInfo.samplingRate)
             / 512
-        )  # 100 は hubertのhosizeから (16000 / 160).
-        # ↑newData.shape[0]//sampleRate でデータ秒数。これに16000かけてhubertの世界でのデータ長。これにhop数(160)でわるとfeatsのデータサイズになる。
+        )  # 100 comes from hubert's hosize (16000 / 160).
+        # ↑newData.shape[0]//sampleRate gives the data length in seconds. Multiply by 16000 to get the data length in the hubert domain; dividing by the hop count (160) gives the feats data size.
         if self.audio_buffer is not None:
-            # 過去のデータに連結
+            # Concatenate with past data
             self.audio_buffer = np.concatenate([self.audio_buffer, newData], 0)
             self.pitchf_buffer = np.concatenate(
                 [self.pitchf_buffer, np.zeros(new_feature_length)], 0
@@ -158,10 +158,10 @@ class DiffusionSVC(VoiceChangerModel):
             + self.settings.extraConvertSize
         )
 
-        if convertSize % 128 != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        if convertSize % 128 != 0:  # Pad because truncation happens at the model's output hop size.
             convertSize = convertSize + (128 - (convertSize % 128))
 
-        # バッファがたまっていない場合はzeroで補う
+        # If the buffer has not filled yet, pad with zeros
         generateFeatureLength = (
             int(
                 ((convertSize / self.inputSampleRate) * self.slotInfo.samplingRate)
@@ -185,11 +185,11 @@ class DiffusionSVC(VoiceChangerModel):
 
         convertOffset = -1 * convertSize
         featureOffset = -1 * generateFeatureLength
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to be converted
         self.pitchf_buffer = self.pitchf_buffer[featureOffset:]
         self.feature_buffer = self.feature_buffer[featureOffset:]
 
-        # 出力部分だけ切り出して音量を確認。(TODO:段階的消音にする)
+        # Cut out only the output part and check the volume. (TODO: make this a gradual mute)
         cropOffset = -1 * (newData.shape[0] + crossfadeSize)
         cropEnd = -1 * (crossfadeSize)
         crop = self.audio_buffer[cropOffset:cropEnd]
@@ -239,7 +239,7 @@ class DiffusionSVC(VoiceChangerModel):
             self.settings.extraConvertSize / self.inputSampleRate
             if self.settings.silenceFront
             else 0.0
-        )  # extaraConvertSize(既にモデルのサンプリングレートにリサンプリング済み)の秒数。モデルのサンプリングレートで処理(★１)。
+        )  # Seconds of extaraConvertSize (already resampled to the model's sampling rate). Processed at the model's sampling rate (*1).
 
         try:
             audio_out, self.pitchf_buffer, self.feature_buffer = self.pipeline.exec(

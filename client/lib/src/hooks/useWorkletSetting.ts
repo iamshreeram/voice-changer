@@ -20,7 +20,7 @@ export const useWorkletSetting = (props: UseWorkletSettingProps): WorkletSetting
         props.voiceChangerClient.configureWorklet(setting);
     }, [props.voiceChangerClient, props.workletSetting]);
 
-    // // 設定 _setSettingがトリガでuseEffectが呼ばれて、workletに設定が飛ぶ
+    // // Settings: _setSetting triggers useEffect, which sends the settings to the worklet
     // const setSetting = useMemo(() => {
     //     return (setting: WorkletSetting) => {
     //         if (!props.voiceChangerClient) return

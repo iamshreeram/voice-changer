@@ -23,7 +23,7 @@ class DiffusionSVC_ONNX:
         return o, x_mask, (z, z_p, m_p, logs_p)
 
 
-    @torch.no_grad()  # 最基本推理代码,将输入标准化为tensor,只与mel打交道
+    @torch.no_grad()  # Most basic inference code: normalizes the input into a tensor, only deals with mel
     def __call__(self, units, f0, volume, spk_id=1, spk_mix_dict=None, aug_shift=0,
                  gt_spec=None, infer_speedup=10, method='dpm-solver', k_step=None, use_tqdm=True,
                  spk_emb=None):

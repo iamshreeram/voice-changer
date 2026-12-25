@@ -18,12 +18,12 @@ class DioPitchExtractor(PitchExtractor):
         self.uv_interp = True
 
     def extract(self, audio: AudioInOut, sr: int, block_size: int, model_sr: int, pitch, f0_up_key, silence_front=0):
-        silence_front: int = 0.  # TODO: chunkサイズが小さいときに音程を取れなくなる対策
+        silence_front: int = 0.  # TODO: workaround for pitch detection failing when the chunk size is small
         hop_size = block_size * sr / model_sr
 
         offset_frame_number = silence_front * sr
         start_frame = int(offset_frame_number / hop_size)  # frame
-        real_silence_front = start_frame * hop_size / sr  # 秒
+        real_silence_front = start_frame * hop_size / sr  # seconds
         audio = audio[int(np.round(real_silence_front * sr)):]
 
         _f0, t = pyworld.dio(

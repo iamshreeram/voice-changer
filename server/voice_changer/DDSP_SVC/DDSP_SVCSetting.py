@@ -22,7 +22,7 @@ class DDSP_SVCSettings:
     threshold: int = -45
 
     speakers: dict[str, int] = field(default_factory=lambda: {})
-    # ↓mutableな物だけ列挙
+    # ↓list only the mutable items
     intData = [
         "gpu",
         "dstId",

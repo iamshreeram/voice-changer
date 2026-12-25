@@ -16,7 +16,7 @@ def createPipeline(params: VoiceChangerParams, modelSlot: RVCModelSlot, gpu: int
     dev = DeviceManager.get_instance().getDevice(gpu)
     half = DeviceManager.get_instance().halfPrecisionAvailable(gpu)
 
-    # Inferencer 生成
+    # Create Inferencer
     try:
         modelPath = os.path.join(params.model_dir, str(modelSlot.slotIndex), os.path.basename(modelSlot.modelFile))
         inferencer = InferencerManager.getInferencer(modelSlot.modelType, modelPath, gpu, modelSlot.version)
@@ -25,7 +25,7 @@ def createPipeline(params: VoiceChangerParams, modelSlot: RVCModelSlot, gpu: int
         traceback.print_exc()
         raise PipelineCreateException("[Voice Changer] exception! loading inferencer")
 
-    # Embedder 生成
+    # Create Embedder
     try:
         embedder = EmbedderManager.getEmbedder(
             modelSlot.embedder,
@@ -59,9 +59,9 @@ def createPipeline(params: VoiceChangerParams, modelSlot: RVCModelSlot, gpu: int
 
 
 def _loadIndex(indexPath: str):
-    # Indexのロード
+    # Load Index
     print("[Voice Changer] Loading index...")
-    # ファイル指定があってもファイルがない場合はNone
+    # Return None if the file does not exist, even when a file is specified
     if os.path.exists(indexPath) is not True or os.path.isfile(indexPath) is not True:
         print("[Voice Changer] Index file is not found")
         return None

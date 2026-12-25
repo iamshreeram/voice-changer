@@ -43,7 +43,7 @@ class ServerDeviceSettings:
 
     serverInputDeviceId: int = -1
     serverOutputDeviceId: int = -1
-    serverMonitorDeviceId: int = -1  # -1 でモニター無効
+    serverMonitorDeviceId: int = -1  # -1 disables monitor
     serverReadChunkSize: int = 256
     serverInputAudioGain: float = 1.0
     serverOutputAudioGain: float = 1.0
@@ -103,7 +103,7 @@ class ServerDevice:
         self.monQueue = Queue()
         self.performance = []
 
-        # setting change確認用
+        # For checking setting changes
         self.currentServerInputDeviceId = -1
         self.currentServerOutputDeviceId = -1
         self.currentServerMonitorDeviceId = -1
@@ -152,7 +152,7 @@ class ServerDevice:
             out_wav = self._processDataWithTime(indata)
 
             self.outQueue.put(out_wav)
-            outputChannels = outdata.shape[1]  # Monitorへのアウトプット
+            outputChannels = outdata.shape[1]  # Output to Monitor
             outdata[:] = np.repeat(out_wav, outputChannels).reshape(-1, outputChannels) / 32768.0
             outdata[:] = outdata * self.settings.serverMonitorAudioGain
         except Exception as e:
@@ -293,7 +293,7 @@ class ServerDevice:
                 self.currentServerOutputDeviceId = self.settings.serverOutputDeviceId
                 self.currentServerMonitorDeviceId = self.settings.serverMonitorDeviceId
 
-                # Device 特定
+                # Identify device
                 serverInputAudioDevice = self.getServerInputAudioDevice(self.settings.serverInputDeviceId)
                 serverOutputAudioDevice = self.getServerOutputAudioDevice(self.settings.serverOutputDeviceId)
                 serverMonitorAudioDevice = None
@@ -318,14 +318,14 @@ class ServerDevice:
                 print("  [Output]:", serverOutputAudioDevice, outputExtraSetting)
                 print("  [Monitor]:", serverMonitorAudioDevice, monitorExtraSetting)
 
-                # Deviceがなかったらいったんスリープ
+                # If no device, sleep for now
                 if serverInputAudioDevice is None or serverOutputAudioDevice is None:
                     print("serverInputAudioDevice or serverOutputAudioDevice is None")
                     time.sleep(2)
                     continue
 
-                # サンプリングレート
-                # 同一サンプリングレートに統一（変換時にサンプルが不足する場合があるため。パディング方法が明らかになれば、それぞれ設定できるかも）
+                # Sampling rate
+                # Unify to the same sampling rate (samples may run short during conversion; if the padding method becomes clear, each could be set individually)
                 self.currentAudioSampleRate = self.settings.serverAudioSampleRate
                 try:
                     self.currentModelSamplingRate = self.serverDeviceCallbacks.get_processing_sampling_rate()
@@ -379,7 +379,7 @@ class ServerDevice:
                 self.serverDeviceCallbacks.setInputSamplingRate(self.settings.serverInputAudioSampleRate)
                 self.serverDeviceCallbacks.setOutputSamplingRate(self.settings.serverOutputAudioSampleRate)
 
-                # Blockサイズを計算
+                # Calculate block size
                 self.currentInputChunkNum = self.settings.serverReadChunkSize
                 # block_frame = currentInputChunkNum * 128
                 block_frame = int(self.currentInputChunkNum * 128 * (self.settings.serverInputAudioSampleRate / 48000))
@@ -393,15 +393,15 @@ class ServerDevice:
                         if self.settings.serverMonitorDeviceId == -1:
                             return "NoMonitorSeparate"
                         else:
-                            if serverInputAudioDevice.hostAPI == serverOutputAudioDevice.hostAPI and serverInputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # すべて同じ
+                            if serverInputAudioDevice.hostAPI == serverOutputAudioDevice.hostAPI and serverInputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # all the same
                                 return "WithMonitorStandard"
-                            elif serverInputAudioDevice.hostAPI != serverOutputAudioDevice.hostAPI and serverInputAudioDevice.hostAPI != serverMonitorAudioDevice.hostAPI and serverOutputAudioDevice.hostAPI != serverMonitorAudioDevice.hostAPI:  # すべて違う
+                            elif serverInputAudioDevice.hostAPI != serverOutputAudioDevice.hostAPI and serverInputAudioDevice.hostAPI != serverMonitorAudioDevice.hostAPI and serverOutputAudioDevice.hostAPI != serverMonitorAudioDevice.hostAPI:  # all different
                                 return "WithMonitorAllSeparate"
-                            elif serverInputAudioDevice.hostAPI == serverOutputAudioDevice.hostAPI:  # in/outだけが同じ
+                            elif serverInputAudioDevice.hostAPI == serverOutputAudioDevice.hostAPI:  # only in/out are the same
                                 return "WithMonitorAllSeparate"
-                            elif serverInputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # in/monだけが同じ
+                            elif serverInputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # only in/mon are the same
                                 return "WithMonitorStandard"
-                            elif serverOutputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # out/monだけが同じ
+                            elif serverOutputAudioDevice.hostAPI == serverMonitorAudioDevice.hostAPI:  # only out/mon are the same
                                 return "WithMonitorAllSeparate"
                             else:
                                 raise RuntimeError(f"Cannot JudgeServerMode, in:{serverInputAudioDevice.hostAPI}, mon:{serverMonitorAudioDevice.hostAPI}, out:{serverOutputAudioDevice.hostAPI}")

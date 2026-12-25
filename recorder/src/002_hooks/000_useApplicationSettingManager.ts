@@ -37,7 +37,7 @@ export const useApplicationSettingManager = (): ApplicationSettingManagerStateAn
     /** (3) Setter */
     /** (3-1) Common */
     const updateApplicationSetting = () => {
-        const tmpApplicationSetting = JSON.parse(JSON.stringify(applicationSettingRef.current)) as ApplicationSetting // 大きなデータをリプレースするためのテンポラリ(レコーダでは今のところ不要だが、他のアプリとの処理共通化のため残している。)
+        const tmpApplicationSetting = JSON.parse(JSON.stringify(applicationSettingRef.current)) as ApplicationSetting // Temporary for replacing large data (not needed in the recorder for now, but kept to share processing with other apps.)
         localStorage.applicationSetting = JSON.stringify(tmpApplicationSetting)
         setApplicationSetting({ ...applicationSettingRef.current })
     }

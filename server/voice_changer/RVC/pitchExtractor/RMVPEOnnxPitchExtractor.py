@@ -29,7 +29,7 @@ class RMVPEOnnxPitchExtractor(PitchExtractor):
 
     def extract(self, audio, pitchf, f0_up_key, sr, window, silence_front=0):
         try:
-            # データ変換
+            # Data conversion
             if isinstance(audio, np.ndarray) is False:
                 audio = audio = audio.cpu().numpy()
 
@@ -41,9 +41,9 @@ class RMVPEOnnxPitchExtractor(PitchExtractor):
             if pitchf.ndim != 1:
                 raise RuntimeError(f"Exeption in {self.__class__.__name__} pitchf.ndim is not 1 (size :{pitchf.ndim}, {pitchf.shape})")
 
-            # 処理
+            # Processing
             silenceFrontFrame = silence_front * sr
-            startWindow = int(silenceFrontFrame / window)  # 小数点以下切り捨て
+            startWindow = int(silenceFrontFrame / window)  # truncate fractional part
             slienceFrontFrameOffset = startWindow * window
             targetFrameLength = len(audio) - slienceFrontFrameOffset
             minimumFrames = 0.01 * sr

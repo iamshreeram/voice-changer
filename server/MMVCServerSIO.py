@@ -145,7 +145,7 @@ if __name__ == "MMVCServerSIO":
 
 
 if __name__ == "__mp_main__":
-    # printMessage("サーバプロセスを起動しています。", level=2)
+    # printMessage("The server process is starting up.", level=2)
     printMessage("The server process is starting up.", level=2)
 
 if __name__ == "__main__":
@@ -154,16 +154,16 @@ if __name__ == "__main__":
     logger.debug(args)
 
     printMessage(f"PYTHON:{sys.version}", level=2)
-    # printMessage("Voice Changerを起動しています。", level=2)
+    # printMessage("Activating the Voice Changer.", level=2)
     printMessage("Activating the Voice Changer.", level=2)
-    # ダウンロード(Weight)
+    # Download (Weight)
     try:
         downloadWeight(voiceChangerParams)
     except WeightDownladException:
-        # printMessage("RVC用のモデルファイルのダウンロードに失敗しました。", level=2)
+        # printMessage("failed to download weight for rvc", level=2)
         printMessage("failed to download weight for rvc", level=2)
 
-    # ダウンロード(Sample)
+    # Download (Sample)
     try:
         downloadInitialSamples(args.sample_mode, args.model_dir)
     except Exception as e:
@@ -181,9 +181,9 @@ if __name__ == "__main__":
         EX_IP = os.environ["EX_IP"]
         printMessage(f"External_IP:{EX_IP}", level=1)
 
-    # HTTPS key/cert作成
+    # Create HTTPS key/cert
     if args.https and args.httpsSelfSigned == 1:
-        # HTTPS(おれおれ証明書生成)
+        # HTTPS (generate self-signed certificate)
         os.makedirs(SSL_KEY_DIR, exist_ok=True)
         key_base_name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         keyname = f"{key_base_name}.key"
@@ -214,24 +214,24 @@ if __name__ == "__main__":
         printMessage("protocol: HTTP", level=1)
     printMessage("-- ---- -- ", level=1)
 
-    # アドレス表示
+    # Display addresses
     printMessage("Please open the following URL in your browser.", level=2)
-    # printMessage("ブラウザで次のURLを開いてください.", level=2)
+    # printMessage("Please open the following URL in your browser.", level=2)
     if args.https == 1:
         printMessage("https://<IP>:<PORT>/", level=1)
     else:
         printMessage("http://<IP>:<PORT>/", level=1)
 
-    # printMessage("多くの場合は次のいずれかのURLにアクセスすると起動します。", level=2)
+    # printMessage("In many cases, it will launch when you access any of the following URLs.", level=2)
     printMessage("In many cases, it will launch when you access any of the following URLs.", level=2)
-    if "EX_PORT" in locals() and "EX_IP" in locals():  # シェルスクリプト経由起動(docker)
+    if "EX_PORT" in locals() and "EX_IP" in locals():  # launched via shell script (docker)
         if args.https == 1:
             printMessage(f"https://localhost:{EX_PORT}/", level=1)
             for ip in EX_IP.strip().split(" "):
                 printMessage(f"https://{ip}:{EX_PORT}/", level=1)
         else:
             printMessage(f"http://localhost:{EX_PORT}/", level=1)
-    else:  # 直接python起動
+    else:  # launched directly with python
         if args.https == 1:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.connect((args.test_connect, 80))
@@ -241,9 +241,9 @@ if __name__ == "__main__":
         else:
             printMessage(f"http://localhost:{PORT}/", level=1)
 
-    # サーバ起動
+    # Start server
     if args.https:
-        # HTTPS サーバ起動
+        # Start HTTPS server
         try:
             localServer(args.logLevel, key_path, cert_path)
         except Exception as e:

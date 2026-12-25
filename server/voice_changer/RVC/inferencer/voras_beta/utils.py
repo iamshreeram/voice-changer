@@ -123,7 +123,7 @@ def load_checkpoint(checkpoint_path, model, optimizer=None, load_opt=1):
     else:
         state_dict = model.state_dict()
     new_state_dict = {}
-    for k, v in state_dict.items():  # 模型需要的shape
+    for k, v in state_dict.items():  # shape required by the model
         try:
             new_state_dict[k] = saved_state_dict[k]
             if saved_state_dict[k].shape != state_dict[k].shape:
@@ -168,7 +168,7 @@ def load_checkpoint(checkpoint_path, model, optimizer=None, load_opt=1):
             # print(traceback.format_exc())
             print(f"{k} is not in the checkpoint")
             print("error: %s" % e)
-            new_state_dict[k] = v  # 模型自带的随机值
+            new_state_dict[k] = v  # random values built into the model
     if hasattr(model, "module"):
         model.module.load_state_dict(new_state_dict, strict=False)
     else:

@@ -16,7 +16,7 @@ def createPipeline(params: VoiceChangerParams, modelSlot: EasyVCModelSlot, gpu: 
     dev = DeviceManager.get_instance().getDevice(gpu)
     half = DeviceManager.get_instance().halfPrecisionAvailable(gpu)
 
-    # Inferencer 生成
+    # Create Inferencer
     try:
         modelPath = os.path.join(params.model_dir, str(modelSlot.slotIndex), os.path.basename(modelSlot.modelFile))
         inferencer = InferencerManager.getInferencer(EnumInferenceTypes.easyVC, modelPath, gpu, modelSlot.version)
@@ -25,7 +25,7 @@ def createPipeline(params: VoiceChangerParams, modelSlot: EasyVCModelSlot, gpu: 
         traceback.print_exc()
         raise PipelineCreateException("[Voice Changer] exception! loading inferencer")
 
-    # Embedder 生成
+    # Create Embedder
     try:
         embedder = EmbedderManager.getEmbedder(
             "whisper",

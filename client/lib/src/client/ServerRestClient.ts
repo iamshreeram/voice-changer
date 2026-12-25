@@ -60,7 +60,7 @@ export class ServerRestClient {
         const url = this.serverUrl + "/upload_file";
         onprogress(0, false);
         const size = 1024 * 1024;
-        let index = 0; // index値
+        let index = 0; // index value
         const fileLength = file.size;
         const filename = dir + file.name;
         const fileChunkNum = Math.ceil(fileLength / size);
@@ -104,7 +104,7 @@ export class ServerRestClient {
         onprogress(0, false);
         const size = 1024 * 1024;
         const fileChunks: FileChunk[] = [];
-        let index = 0; // index値
+        let index = 0; // index value
         for (let cur = 0; cur < buf.byteLength; cur += size) {
             fileChunks.push({
                 hash: index++,
@@ -275,8 +275,8 @@ export class ServerRestClient {
         return await info;
     };
 
-    // VoiceChangerWorkletNodeから呼び出される
-    //// Restで音声変換
+    // Called from VoiceChangerWorkletNode
+    //// Voice conversion via REST
     postVoice = async (timestamp: number, buffer: ArrayBuffer) => {
         const url = this.serverUrl + "/test";
 
