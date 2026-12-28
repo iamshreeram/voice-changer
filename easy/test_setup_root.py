@@ -989,8 +989,9 @@ class T35_CdpathRelative(RootSetupBase):
 
 class T36_NoHome(RootSetupBase):
     def test_T36_missing_home_does_not_crash(self):
-        env = self.f.env({"VC_EXTRA_PATH": ""})
+        env = self.f.env()
         del env["HOME"]
+        del env["VC_EXTRA_PATH"]  # both removed: the default PATH expression (which uses HOME) must run
         proc = subprocess.run([BASH, os.path.join(self.f.repo, "setup.sh")], env=env, cwd=self.f.tmp,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, timeout=60)
@@ -999,6 +1000,75 @@ class T36_NoHome(RootSetupBase):
         self.assertNotIn("unbound variable", out)
         self.assertEqual(proc.returncode, 0, out)
         self.assertBanner(out)
+
+
+# ============================================================================================ rev 6 (T37)
+# python3 shim: the stage-1 lock helper (its argv has the helper code and easy/setup.sh) announces itself with the
+# marker $VC_TEST_PAUSED and waits for $VC_TEST_GO before exec'ing the real python. Every other call execs at once.
+SIGINT_SHIM = (
+    "#!/bin/sh\n"
+    "case \"$*\" in\n"
+    "  *fcntl*easy/setup.sh*)\n"
+    "    : > \"$VC_TEST_PAUSED\"\n"
+    "    i=0\n"
+    "    while [ ! -e \"$VC_TEST_GO\" ] && [ \"$i\" -lt 1000 ]; do\n"
+    "        sleep 0.02\n"
+    "        i=$((i + 1))\n"
+    "    done\n"
+    "    ;;\n"
+    "esac\n"
+    "exec '@REAL@' \"$@\"\n"
+)
+# easy/setup.sh stub for T37: records that the stage started, then runs for 2 s.
+STAGE_RAN_BODY = (
+    "#!/bin/bash\n"
+    ': > "$VC_TEST_STAGE_RAN"\n'
+    "sleep 2\n"
+    "exit 0\n"
+)
+
+
+class T37_SigintBeforeHelperReady(StageCancelBase):
+    def test_T37_sigint_before_helper_ready_still_cancels_the_stage(self):
+        def group_alive(pgid):
+            try:
+                os.killpg(pgid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            return True
+
+        real = os.path.realpath(sys.executable)
+        write(os.path.join(self.f.bin, "python3"), SIGINT_SHIM.replace("@REAL@", real))
+        self.f.stub_easy_setup(STAGE_RAN_BODY)
+        paused = os.path.join(self.f.tmp, "paused")
+        go = os.path.join(self.f.tmp, "go")
+        stage_ran = os.path.join(self.f.tmp, "stage_ran")
+        run = self.start_wrapper("t37", extra_env={"VC_TEST_PAUSED": paused, "VC_TEST_GO": go,
+                                                  "VC_TEST_STAGE_RAN": stage_ran})
+        end = time.time() + 20
+        while not os.path.exists(paused):
+            self.assertIsNone(run.proc.poll(), "wrapper exited before the stage lock helper paused\n"
+                              + read(run.out_path)[-600:])
+            self.assertLess(time.time(), end, "stage lock helper never paused\n" + read(run.out_path)[-600:])
+            time.sleep(0.02)
+        os.kill(run.proc.pid, signal.SIGINT)  # the wrapper PID only
+        time.sleep(0.3)
+        open(go, "w").close()
+        try:
+            rc = run.proc.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            self.fail("wrapper still running 25 s after the lock helper was released\n"
+                      + read(run.out_path)[-600:])
+        out = read(run.out_path)
+        self.assertEqual(rc, 130, out)
+        self.assertFalse(os.path.exists(stage_ran),
+                         "the stage ran although Ctrl-C arrived before the lock helper was ready\n" + out[-600:])
+        self.assertNoBanner(out)
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after exit")
+        self.assertFalse(group_alive(run.proc.pid), "stray processes left in the wrapper's process group")
+        self.f.check_clean()
 
 
 if __name__ == "__main__":

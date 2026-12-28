@@ -58,18 +58,44 @@ USAGE
 # (it stops the whole step group). locked_run then returns the cancel status only
 # after the helper has exited. With no helper running (e.g. at the consent prompt)
 # the script exits at once. The first signal received sets the cancel status.
+# Readiness handshake: a background helper inherits SIG_IGN for SIGINT until it
+# installs its own handlers, so a signal forwarded earlier would be lost. The helper
+# therefore sends SIGUSR1 to this script once its handlers and lock are in place;
+# only then is a pending cancel forwarded (from on_ready or the wait loop, once).
 CANCEL_CODE=""
+PENDING_SIGNAL=""
 HELPER_PID=""
+HELPER_READY=0
+FORWARDED=0
+LOCK_RUN_ACTIVE=0
+
+# Forwards the first cancel signal to the helper, once it is ready. Idempotent.
+deliver_pending() {
+    if [ "$HELPER_READY" -eq 1 ] && [ -n "$HELPER_PID" ] && [ -n "$PENDING_SIGNAL" ] && [ "$FORWARDED" -eq 0 ]; then
+        FORWARDED=1
+        kill -s "$PENDING_SIGNAL" "$HELPER_PID" 2>/dev/null
+    fi
+    return 0
+}
+
+on_ready() {
+    HELPER_READY=1
+    deliver_pending
+}
+
 on_cancel() {
     if [ -z "$CANCEL_CODE" ]; then
         CANCEL_CODE="$2"
-    fi
-    if [ -n "$HELPER_PID" ]; then
+        PENDING_SIGNAL="$1"
+        if [ "$LOCK_RUN_ACTIVE" -ne 1 ]; then
+            echo "cancelled"
+            exit "$CANCEL_CODE"
+        fi
+        deliver_pending
+    elif [ "$HELPER_READY" -eq 1 ] && [ -n "$HELPER_PID" ]; then
         kill -s "$1" "$HELPER_PID" 2>/dev/null
-        return 0
     fi
-    echo "cancelled"
-    exit "$CANCEL_CODE"
+    return 0
 }
 trap 'on_cancel INT 130' INT
 trap 'on_cancel TERM 143' TERM
@@ -81,6 +107,10 @@ trap 'on_cancel HUP 129' HUP
 # is handled while it runs; the wait loop returns only after the helper has exited.
 locked_run() {
     HELPER_PID=""
+    HELPER_READY=0
+    FORWARDED=0
+    trap 'on_ready' USR1
+    LOCK_RUN_ACTIVE=1
     "$PYBIN" -c '
 import fcntl, os, signal, subprocess, sys, time
 
@@ -133,6 +163,12 @@ except OSError:
 if state["sig"] is not None:
     os.close(fd)
     sys.exit(128 + state["sig"])
+# Readiness handshake: tell the wrapper that the handlers and the lock are in place,
+# once, before the step starts.
+try:
+    os.kill(os.getppid(), signal.SIGUSR1)
+except OSError:
+    pass
 try:
     child = subprocess.Popen(cmd, start_new_session=True)
 except OSError as exc:
@@ -188,13 +224,16 @@ os.close(fd)
 sys.exit(code)
 ' "$REPO/easy/.lock" "$@" <&0 &
     HELPER_PID=$!
+    deliver_pending
+    while kill -0 "$HELPER_PID" 2>/dev/null; do
+        deliver_pending
+        wait "$HELPER_PID" 2>/dev/null
+    done
+    # A trapped signal can end a wait early, so the status is read from this final wait.
     wait "$HELPER_PID" 2>/dev/null
     LOCK_RC=$?
-    while kill -0 "$HELPER_PID" 2>/dev/null; do
-        wait "$HELPER_PID" 2>/dev/null
-        LOCK_RC=$?
-    done
     HELPER_PID=""
+    LOCK_RUN_ACTIVE=0
     if [ -n "$CANCEL_CODE" ]; then
         return "$CANCEL_CODE"
     fi
