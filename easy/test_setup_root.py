@@ -631,5 +631,375 @@ class T21_UvEquivalence(RootSetupBase):
         self.assertIn("(uv 1.1.1)", out)
 
 
+# ============================================================================================ rev 5 (T27-T36)
+# Helpers below are new; the fixture (Fix), the stubs and the existing tests above are unchanged.
+PROMPT_TEXT = "Install uv with Homebrew"
+CANCEL_CASES = (("SIGINT", signal.SIGINT, 130), ("SIGTERM", signal.SIGTERM, 143))
+# easy/setup.sh stub that exits 0 at once but leaves a worker (same process group) that lives ~3 s.
+LINGER_BODY = (
+    "#!/bin/bash\n"
+    'echo "setup pwd=$(pwd -P) argv=$*" >> "$VC_TEST_CALLS"\n'
+    'echo "STUB-SETUP-RAN"\n'
+    "sh -c 'echo $$ > \"$STUB_WORKERFILE\"; exec sleep 3' &\n"
+    "exit 0\n"
+)
+# easy/get_models_standalone.sh stub: records its pid/worker pid, the worker ignores TERM and INT.
+HANG_EXTRAS_BODY = (
+    "#!/bin/bash\n"
+    'echo "extras pwd=$(pwd -P) argv=$* NO_PAUSE=${VC_NO_PAUSE-unset}" >> "$VC_TEST_CALLS"\n'
+    'echo $$ > "$STUB_PIDFILE"\n'
+    "sh -c 'trap \"\" INT TERM HUP; echo $$ > \"$STUB_WORKERFILE\"; exec sleep 30' &\n"
+    "sleep 30\n"
+    "exit 0\n"
+)
+PRINT_PATH_BODY = '#!/bin/bash\necho "PATH=$PATH" >> "$VC_TEST_CALLS"\nexit 0\n'
+
+
+def read_int(path):
+    try:
+        return int(read(path).strip())
+    except ValueError:
+        return 0
+
+
+def wait_for_pid(path, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        pid = read_int(path)
+        if pid > 0:
+            return pid
+        time.sleep(0.05)
+    raise AssertionError("no pid was written to %s within %d s" % (path, timeout))
+
+
+def kill_hard(*pids):
+    """Best-effort SIGKILL of process groups and processes (cleanup only)."""
+    for pid in pids:
+        if pid <= 0:
+            continue
+        for call in (os.killpg, os.kill):
+            try:
+                call(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def hold_lock_elsewhere(testcase, lock_path):
+    """Take the flock on lock_path in a separate helper process; it releases when its stdin closes."""
+    code = ("import fcntl, os, sys\n"
+            "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "sys.stdout.write('locked\\n')\n"
+            "sys.stdout.flush()\n"
+            "sys.stdin.read()\n")
+    proc = subprocess.Popen([sys.executable, "-c", code, lock_path], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+    def stop():
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+        finally:
+            proc.stdout.close()
+
+    testcase.addCleanup(stop)
+    ready, _, _ = select.select([proc.stdout], [], [], 10)
+    testcase.assertTrue(ready, "lock holder helper did not start")
+    testcase.assertEqual(proc.stdout.readline().strip(), "locked")
+    return proc
+
+
+def pty_session(fix, args, answers, extra_env=None, timeout=15):
+    """Run setup.sh on a real pty. answers: list of (text_to_wait_for, bytes_to_send).
+
+    Bounded: if the child outlives timeout it is SIGKILLed and AssertionError is raised.
+    Returns (exit_code_or_negative_signal, output_text).
+    """
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.chdir(fix.tmp)
+            os.execve(BASH, [BASH, os.path.join(fix.repo, "setup.sh")] + list(args), fix.env(extra_env))
+        finally:
+            os._exit(127)
+    out = b""
+    pending = list(answers)
+    deadline = time.time() + timeout
+    timed_out = False
+    while True:
+        if time.time() >= deadline:
+            timed_out = True
+            break
+        ready, _, _ = select.select([fd], [], [], 0.2)
+        if not ready:
+            continue
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            break
+        out += chunk
+        if pending and pending[0][0].encode() in out:
+            os.write(fd, pending.pop(0)[1])
+    status = None
+    end = time.time() + 5
+    while status is None and time.time() < end:
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = st
+        else:
+            time.sleep(0.05)
+    if status is None:
+        os.kill(pid, signal.SIGKILL)
+        _, status = os.waitpid(pid, 0)
+    os.close(fd)
+    fix.check_clean()
+    text = out.decode("utf-8", "replace")
+    if timed_out:
+        raise AssertionError("pty run exceeded %s s and was killed; output tail:\n%s" % (timeout, text[-800:]))
+    return os.waitstatus_to_exitcode(status), text
+
+
+class StageRun:
+    """One wrapper process started by StageCancelBase.start_wrapper, with its own pid and output files."""
+
+
+def reap_run(run):
+    kill_hard(run.proc.pid, read_int(run.pidfile), read_int(run.workerfile))
+    try:
+        run.proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    run.outfh.close()
+
+
+class StageCancelBase(RootSetupBase):
+    def start_wrapper(self, tag, args=(), extra_env=None):
+        """Start setup.sh in its own session. The stub stages record their pid in STUB_PIDFILE and their
+        lingering worker's pid in STUB_WORKERFILE (both per-run files)."""
+        run = StageRun()
+        run.pidfile = os.path.join(self.f.tmp, "%s.stage.pid" % tag)
+        run.workerfile = os.path.join(self.f.tmp, "%s.worker.pid" % tag)
+        run.out_path = os.path.join(self.f.tmp, "%s.out" % tag)
+        for path in (run.pidfile, run.workerfile):
+            if os.path.exists(path):
+                os.remove(path)
+        merged = dict(extra_env or {})
+        merged.update({"STUB_PIDFILE": run.pidfile, "STUB_WORKERFILE": run.workerfile})
+        run.outfh = open(run.out_path, "w")
+        self.addCleanup(reap_run, run)
+        run.proc = subprocess.Popen([BASH, os.path.join(self.f.repo, "setup.sh")] + list(args),
+                                    env=self.f.env(merged), cwd=self.f.tmp, stdin=subprocess.DEVNULL,
+                                    stdout=run.outfh, stderr=subprocess.STDOUT, start_new_session=True)
+        return run
+
+    def cancel_and_check(self, run, sig, target, want_rc, stub, worker, deadline=15):
+        """Send sig to the wrapper's process group (target='group') or only to its pid ('pid').
+
+        Polls until the wrapper exits. Violation = the lock is free (or the wrapper is gone) while the
+        worker is still alive. Then checks: worker and stage dead, exact exit code, no banner, lock free.
+        """
+        if target == "group":
+            os.killpg(run.proc.pid, sig)
+        else:
+            os.kill(run.proc.pid, sig)
+        violation = None
+        end = time.time() + deadline
+        while time.time() < end:
+            exited = run.proc.poll() is not None
+            free = lock_free(self.f.lock)
+            alive = pid_alive(worker)
+            if alive and (free or exited):
+                violation = ("lock free or wrapper gone while worker pid %d is alive (exited=%s, lock_free=%s)"
+                             % (worker, exited, free))
+                break
+            if exited and not alive:
+                break
+            time.sleep(0.05)
+        out = read(run.out_path)
+        self.assertIsNone(violation, (violation or "") + "\n" + out[-600:])
+        self.assertIsNotNone(run.proc.poll(), "wrapper still running %d s after the signal\n%s"
+                             % (deadline, out[-600:]))
+        self.assertFalse(pid_alive(worker), "worker survived the cancel")
+        self.assertFalse(pid_alive(stub), "stage process survived the cancel")
+        self.assertEqual(run.proc.returncode, want_rc, out)
+        self.assertNoBanner(out)
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after the group is gone")
+        self.f.check_clean()
+
+
+@unittest.skipUnless(hasattr(os, "waitstatus_to_exitcode"), "needs Python 3.9+")
+class T27_BusyPty(RootSetupBase):
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+
+    def test_T27_busy_lock_exits_4_before_any_prompt_in_pty(self):
+        self.assertIn(PROMPT_TEXT, read(SETUP_SRC), "prompt text drifted: update PROMPT_TEXT")
+        hold_lock_elsewhere(self, self.f.lock)
+        self.assertFalse(lock_free(self.f.lock), "helper must hold the lock")
+        rc, out = pty_session(self.f, [], [], timeout=15)
+        self.assertEqual(rc, 4, out)
+        self.assertIn("close it first", out)
+        self.assertNotIn(PROMPT_TEXT, out)
+        self.assertEqual(self.f.calls_of("brew"), [], out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+        self.assertNoBanner(out)
+
+
+@unittest.skipUnless(hasattr(os, "waitstatus_to_exitcode"), "needs Python 3.9+")
+class T28_ConsentCtrlC(RootSetupBase):
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+
+    def test_T28_ctrl_c_at_consent_prompt_exits_130_without_brew(self):
+        self.assertIn(PROMPT_TEXT, read(SETUP_SRC), "prompt text drifted: update PROMPT_TEXT")
+        rc, out = pty_session(self.f, [], [(PROMPT_TEXT, b"\x03")], timeout=15)
+        self.assertIn(PROMPT_TEXT, out)
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.f.calls_of("brew"), [], out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+        self.assertNoBanner(out)
+
+
+class T29_StageCancel(StageCancelBase):
+    def test_T29_stage1_cancel_exact_codes(self):
+        for name, sig, want in CANCEL_CASES:
+            with self.subTest(signal=name):
+                run = self.start_wrapper("t29-" + name, extra_env={"STUB_HANG": "1", "VC_KILL_GRACE": "1"})
+                stub = wait_for_pid(run.pidfile)
+                worker = wait_for_pid(run.workerfile)
+                self.assertTrue(pid_alive(worker) and pid_alive(stub))
+                self.assertFalse(lock_free(self.f.lock), "lock must be held while stage 1 runs")
+                self.cancel_and_check(run, sig, "group", want, stub, worker)
+                self.assertEqual(self.f.calls_of("extras"), [])
+
+
+class T30_StageCancelStage2(StageCancelBase):
+    def test_T30_stage2_cancel_keeps_lock_until_group_gone(self):
+        write(os.path.join(self.f.repo, "easy", "get_models_standalone.sh"), HANG_EXTRAS_BODY)
+        for name, sig, want in CANCEL_CASES:
+            with self.subTest(signal=name):
+                run = self.start_wrapper("t30-" + name, ["--extra-voices", "--yes"],
+                                         extra_env={"VC_KILL_GRACE": "1"})
+                stub = wait_for_pid(run.pidfile)
+                worker = wait_for_pid(run.workerfile)
+                self.assertTrue(pid_alive(worker) and pid_alive(stub))
+                self.assertFalse(lock_free(self.f.lock), "lock must be held while stage 2 runs")
+                self.cancel_and_check(run, sig, "group", want, stub, worker)
+                self.assertTrue(self.f.calls_of("extras"), "stage 2 never started")
+
+
+class T31_LingeringWorker(StageCancelBase):
+    def test_T31_normal_exit_with_lingering_worker_holds_lock(self):
+        self.f.stub_easy_setup(LINGER_BODY)
+        run = self.start_wrapper("t31")
+        worker = wait_for_pid(run.workerfile)
+        self.assertTrue(pid_alive(worker))
+        violation = None
+        seen_running_with_worker = 0
+        end = time.time() + 20
+        while time.time() < end:
+            exited = run.proc.poll() is not None
+            free = lock_free(self.f.lock)
+            alive = pid_alive(worker)
+            if alive and (free or exited):
+                violation = ("wrapper exited or lock free while worker pid %d lives (exited=%s, lock_free=%s)"
+                             % (worker, exited, free))
+                break
+            if alive and not exited:
+                seen_running_with_worker += 1
+            if exited and not alive:
+                break
+            time.sleep(0.05)
+        out = read(run.out_path)
+        self.assertIsNone(violation, (violation or "") + "\n" + out[-600:])
+        self.assertGreater(seen_running_with_worker, 0, "wrapper was never observed running with the worker alive")
+        rc = run.proc.wait(timeout=5)
+        self.assertEqual(rc, 0, out)
+        self.assertBanner(out)
+        self.assertFalse(pid_alive(worker))
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after the worker is gone")
+
+
+class T32_WrapperPidOnly(StageCancelBase):
+    def test_T32_signal_to_wrapper_pid_only_is_forwarded(self):
+        run = self.start_wrapper("t32", extra_env={"STUB_HANG": "1", "VC_KILL_GRACE": "2"})
+        stub = wait_for_pid(run.pidfile)
+        worker = wait_for_pid(run.workerfile)
+        self.assertTrue(pid_alive(worker) and pid_alive(stub))
+        self.assertFalse(lock_free(self.f.lock), "lock must be held while stage 1 runs")
+        self.cancel_and_check(run, signal.SIGTERM, "pid", 143, stub, worker, deadline=25)
+
+
+class T33_DollarPath(RootSetupBase):
+    def test_T33_banner_with_dollar_in_repo_path(self):
+        odd = os.path.join(os.path.realpath(self.tmpobj.name), "a$HOME b'c")
+        os.makedirs(odd)
+        f = Fix(odd)
+        f.add_uv()
+        rc, out = f.run()
+        self.assertEqual(rc, 0, out)
+        lines = [ln.strip() for ln in out.splitlines()]
+        cd_lines = [ln for ln in lines if ln.startswith("cd ")]
+        self.assertTrue(cd_lines, out)
+        self.assertIn("$HOME", cd_lines[0], "sanity: the printed path must contain the literal $HOME")
+        shown = subprocess.run([BASH, "-c", cd_lines[0] + "; pwd -P"], capture_output=True, text=True)
+        self.assertEqual(shown.stdout.strip(), os.path.realpath(f.repo), shown.stderr)
+
+
+class T34_EmptyExtraPath(RootSetupBase):
+    def test_T34_empty_vc_extra_path_adds_no_empty_component(self):
+        self.f.stub_easy_setup(PRINT_PATH_BODY)
+        rc, out = self.f.run(extra_env={"VC_EXTRA_PATH": ""})
+        self.assertEqual(rc, 0, out)
+        lines = [c for c in self.f.calls_list() if c.startswith("PATH=")]
+        self.assertEqual(len(lines), 1, self.f.calls_list())
+        path = lines[0][len("PATH="):]
+        self.assertTrue(path, "PATH seen by the stage is empty")
+        self.assertFalse(path.startswith(":"), path)
+        self.assertNotIn("::", path)
+        self.assertFalse(path.endswith(":"), path)
+        self.assertNotIn("", path.split(":"), path)
+        self.assertIn(self.f.bin, path.split(":"))
+
+
+class T35_CdpathRelative(RootSetupBase):
+    def test_T35_cdpath_and_relative_invocation(self):
+        decoy_parent = os.path.join(self.f.tmp, "decoy")
+        os.makedirs(os.path.join(decoy_parent, WEIRD_REPO))
+        proc = subprocess.run([BASH, WEIRD_REPO + "/setup.sh"], env=self.f.env({"CDPATH": decoy_parent}),
+                              cwd=self.f.tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, timeout=60)
+        self.f.check_clean()
+        out = proc.stdout
+        self.assertEqual(proc.returncode, 0, out)
+        setup_calls = self.f.calls_of("setup")
+        self.assertEqual(len(setup_calls), 1, out)
+        self.assertIn("pwd=" + os.path.realpath(self.f.repo) + " ", setup_calls[0] + " ")
+        self.assertBanner(out)
+
+
+class T36_NoHome(RootSetupBase):
+    def test_T36_missing_home_does_not_crash(self):
+        env = self.f.env({"VC_EXTRA_PATH": ""})
+        del env["HOME"]
+        proc = subprocess.run([BASH, os.path.join(self.f.repo, "setup.sh")], env=env, cwd=self.f.tmp,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=60)
+        self.f.check_clean()
+        out = proc.stdout
+        self.assertNotIn("unbound variable", out)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertBanner(out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

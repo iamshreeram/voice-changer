@@ -7,7 +7,7 @@ The converted voice is not played through your speakers.
 ## First run
 1. Double-click `easy/VoiceChanger.command`. If macOS blocks it, right-click it, choose Open, then Open again.
 2. The first run installs about 2 GB and can take several minutes. Later starts are quick.
-3. If BlackHole 2ch is missing, the launcher offers to install it with Homebrew. That asks for your
+3. If BlackHole 2ch is missing and you started the launcher from a Terminal, it offers to install it with Homebrew (no offer when there is no interactive terminal). That asks for your
    admin password once, and you may need to log out and back in. Manual: `brew install --cask blackhole-2ch`
 4. Allow Terminal under System Settings > Privacy & Security > Microphone.
 

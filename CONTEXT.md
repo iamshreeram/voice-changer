@@ -37,11 +37,10 @@ bash setup.sh                 # add --yes to allow "brew install uv" without a p
 bash easy/VoiceChanger.command   # start (or double-click it in Finder). Stop with Ctrl-C.
 ```
 
-What `setup.sh` does, in order: checks macOS + arm64 + Python, takes a lock on `easy/.lock` (so it cannot run while
-the voice changer is running), checks `uv`, runs `easy/setup.sh` (creates `easy/.venv`, installs pinned
+What `setup.sh` does, in order: checks macOS + arm64 + Python, probes the lock on `easy/.lock` first (so it stops early, before any prompt, if the voice changer or another setup is running), checks `uv`, runs `easy/setup.sh` under the lock (creates `easy/.venv`, installs pinned
 requirements, downloads and SHA-256-verifies model files, runs a self-check), warns if BlackHole is missing, and
 prints the start/stop/audio instructions. It never uses `sudo` and never installs Homebrew.
-Exit codes: 0 ok, 1 failed, 2 bad option, 3 optional extras download failed (core is fine), 4 busy, 128+N cancelled.
+Exit codes: 0 ok, 1 failed, 2 bad option, 3 the optional extra-voices step failed (core setup is fine; this can also mean a core file needed by that step could not be re-fetched), 4 busy, 128+N cancelled.
 
 In another app (Zoom, QuickTime, ...) choose the microphone **BlackHole 2ch**. Install BlackHole with
 `brew install --cask blackhole-2ch` (asks for an admin password; log out and in afterwards). To test locally without
@@ -105,8 +104,8 @@ python3 -m unittest discover -s easy -p 'test_*.py'  # everything
 - RVC torch models run on **CPU** in the launcher (`VC_FORCE_CPU=1`): the hubert step uses ops that MPS lacks.
   The ONNX voice model can use CoreML (`VC_COREML=0` turns it off).
 - Model files are pinned by SHA-256; nothing is loaded before it matches.
-- `setup.sh` serialises against the launcher with `fcntl.flock` on `easy/.lock`. On Ctrl-C it terminates the whole
-  process group of the running step and releases the lock only after the group is gone.
+- `setup.sh` serialises against the launcher with `fcntl.flock` on `easy/.lock`, held separately for each step (not while `brew` runs or between steps). On Ctrl-C it terminates the whole
+  process group of the running step and releases the lock only after the group is gone (it keeps waiting, with a warning, if a process refuses to die). Signals sent to the wrapper alone are forwarded too.
 - Real-time speed depends on machine load: on a busy M3 Air a 0.51 s audio block took 0.39 to 1.24 s to convert, so
   stutter is possible under load.
 

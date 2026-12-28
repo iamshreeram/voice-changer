@@ -15,6 +15,8 @@
 # takes an exclusive lock on easy/.lock, runs easy/setup.sh (core setup), then
 # optionally easy/get_models_standalone.sh --no-install --extra-voices, and
 # finally prints how to start the voice changer.
+# Each step runs under easy/.lock, which is held until the whole process group of
+# that step is gone. Signals sent to this script are forwarded to the running step.
 # It never runs sudo, never installs Homebrew, and only runs "brew install uv"
 # with consent.
 #
@@ -34,6 +36,9 @@
 #   VC_HAL_DIR      replaces /Library/Audio/Plug-Ins/HAL (BlackHole driver check)
 #   VC_KILL_GRACE   seconds before SIGKILL when cancelling (default 10)
 
+# CDPATH must never affect cd in this script (see the repository root section).
+unset CDPATH
+
 usage() {
     cat <<'USAGE'
 Usage: bash setup.sh [--extra-voices] [--yes]
@@ -49,19 +54,33 @@ Exit codes: 0 ok, 1 failure, 2 usage error, 3 extra voices failed (core OK),
 USAGE
 }
 
-# Ctrl-C / TERM / HUP. A trap runs only after the foreground command (the lock
-# helper, which has already stopped the whole setup group) has finished.
-cancel_now() {
+# Ctrl-C / TERM / HUP. While a lock helper runs, the signal is forwarded to it
+# (it stops the whole step group). locked_run then returns the cancel status only
+# after the helper has exited. With no helper running (e.g. at the consent prompt)
+# the script exits at once. The first signal received sets the cancel status.
+CANCEL_CODE=""
+HELPER_PID=""
+on_cancel() {
+    if [ -z "$CANCEL_CODE" ]; then
+        CANCEL_CODE="$2"
+    fi
+    if [ -n "$HELPER_PID" ]; then
+        kill -s "$1" "$HELPER_PID" 2>/dev/null
+        return 0
+    fi
     echo "cancelled"
-    exit "$1"
+    exit "$CANCEL_CODE"
 }
-trap 'cancel_now 130' INT
-trap 'cancel_now 143' TERM
-trap 'cancel_now 129' HUP
+trap 'on_cancel INT 130' INT
+trap 'on_cancel TERM 143' TERM
+trap 'on_cancel HUP 129' HUP
 
 # Runs a command under the exclusive lock easy/.lock. The lock is held until the
 # whole process group of the command is gone. Exit 75 means the lock is busy.
+# The helper runs in the background so that a trapped signal sent to this script
+# is handled while it runs; the wait loop returns only after the helper has exited.
 locked_run() {
+    HELPER_PID=""
     "$PYBIN" -c '
 import fcntl, os, signal, subprocess, sys, time
 
@@ -127,8 +146,7 @@ if state["sig"] is not None:
 rc = None
 leftover_since = None
 term_at = None
-kill_deadline = None
-kill_at_cancel = None
+next_warn = None
 termed = False
 killed = False
 while True:
@@ -138,14 +156,11 @@ while True:
     if rc is not None and not alive:
         break
     now = time.time()
-    if killed and alive and now >= kill_deadline:
-        sys.stderr.write("warning: processes are still running in the setup group after SIGKILL; lock kept\n")
-        sys.exit(70)
     if state["sig"] is not None:
         if not killed and now >= state["t"] + grace:
             signal_group(signal.SIGKILL)
             killed = True
-            kill_deadline = now + 5
+            next_warn = now + 5
     elif rc is not None:
         if leftover_since is None:
             leftover_since = now
@@ -156,7 +171,11 @@ while True:
         if termed and not killed and now - term_at >= grace:
             signal_group(signal.SIGKILL)
             killed = True
-            kill_deadline = now + 5
+            next_warn = now + 5
+    if killed and alive and now >= next_warn:
+        sys.stderr.write("still waiting for processes of the setup step to exit; the lock stays held\n")
+        sys.stderr.flush()
+        next_warn = now + 5
     time.sleep(0.05)
 
 if state["sig"] is not None:
@@ -167,7 +186,19 @@ else:
     code = rc
 os.close(fd)
 sys.exit(code)
-' "$REPO/easy/.lock" "$@"
+' "$REPO/easy/.lock" "$@" <&0 &
+    HELPER_PID=$!
+    wait "$HELPER_PID" 2>/dev/null
+    LOCK_RC=$?
+    while kill -0 "$HELPER_PID" 2>/dev/null; do
+        wait "$HELPER_PID" 2>/dev/null
+        LOCK_RC=$?
+    done
+    HELPER_PID=""
+    if [ -n "$CANCEL_CODE" ]; then
+        return "$CANCEL_CODE"
+    fi
+    return "$LOCK_RC"
 }
 
 # Sets UV_PATH and UV_VER. Returns 0 usable, 1 not found, 2 found but "--version" fails.
@@ -195,7 +226,13 @@ for ARG in "$@"; do
 done
 
 # ---------------------------------------------------------------- repo root
-REPO=$(cd "$(dirname "$0")" && pwd) || { echo "cannot find the repository folder"; exit 1; }
+# cd searches CDPATH unless it is unset, and then prints the path it found. Keep
+# REPO clean: the cd output goes to /dev/null, and "--" protects odd folder names.
+REPO=$(cd -- "$(dirname -- "$0")" >/dev/null 2>&1 && pwd -P)
+if [ -z "$REPO" ] || [ ! -d "$REPO" ]; then
+    echo "cannot find the repository folder"
+    exit 1
+fi
 cd "$REPO" || { echo "cannot enter the repository folder: $REPO"; exit 1; }
 
 # ---------------------------------------------------------------- platform
@@ -224,6 +261,8 @@ fi
 
 # ---------------------------------------------------------------- PATH
 # Same prepended directories as easy/setup.sh. Empty components are dropped.
+# HOME may be unset: default it to empty so the default PATH below is safe under set -u.
+: "${HOME:=}"
 VC_PREPEND_RAW="${VC_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}"
 PREPEND=""
 REST="$VC_PREPEND_RAW"
