@@ -778,7 +778,7 @@ def reap_run(run):
 
 
 class StageCancelBase(RootSetupBase):
-    def start_wrapper(self, tag, args=(), extra_env=None):
+    def start_wrapper(self, tag, args=(), extra_env=None, preexec=None):
         """Start setup.sh in its own session. The stub stages record their pid in STUB_PIDFILE and their
         lingering worker's pid in STUB_WORKERFILE (both per-run files)."""
         run = StageRun()
@@ -794,7 +794,8 @@ class StageCancelBase(RootSetupBase):
         self.addCleanup(reap_run, run)
         run.proc = subprocess.Popen([BASH, os.path.join(self.f.repo, "setup.sh")] + list(args),
                                     env=self.f.env(merged), cwd=self.f.tmp, stdin=subprocess.DEVNULL,
-                                    stdout=run.outfh, stderr=subprocess.STDOUT, start_new_session=True)
+                                    stdout=run.outfh, stderr=subprocess.STDOUT, start_new_session=True,
+                                    preexec_fn=preexec)
         return run
 
     def cancel_and_check(self, run, sig, target, want_rc, stub, worker, deadline=15):
@@ -1068,6 +1069,120 @@ class T37_SigintBeforeHelperReady(StageCancelBase):
         self.assertNoBanner(out)
         self.assertTrue(lock_free(self.f.lock), "lock must be free after exit")
         self.assertFalse(group_alive(run.proc.pid), "stray processes left in the wrapper's process group")
+        self.f.check_clean()
+
+
+# ============================================================================================ rev 6 (T38-T40)
+# Stage stub for T38-T40: records its own pid (its process group, the stage runs in its own session) and the marker.
+STAGE_TRACK_BODY = (
+    "#!/bin/bash\n"
+    'echo $$ > "$VC_TEST_STAGE_PID"\n'
+    ': > "$VC_TEST_STAGE_RAN"\n'
+    "sleep 2\n"
+    "exit 0\n"
+)
+
+
+def ignore_usr1():
+    """preexec_fn: the wrapper inherits SIGUSR1 as SIG_IGN (Bash cannot trap an inherited ignored signal)."""
+    signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+
+
+def group_alive(pgid):
+    """True if any process is still in process group pgid (zombies count). pgid <= 0 is never alive."""
+    if pgid <= 0:
+        return False
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+class PausedStartBase(StageCancelBase):
+    def start_paused(self, tag, preexec=None):
+        """Start the wrapper with the stage-1 lock helper paused before it starts (same shim as T37).
+
+        Returns (run, marks) where marks maps 'go', 'stage_ran' and 'stage_pid' to per-test file paths.
+        """
+        real = os.path.realpath(sys.executable)
+        write(os.path.join(self.f.bin, "python3"), SIGINT_SHIM.replace("@REAL@", real))
+        self.f.stub_easy_setup(STAGE_TRACK_BODY)
+        marks = {name: os.path.join(self.f.tmp, name) for name in ("paused", "go", "stage_ran", "stage_pid")}
+        run = self.start_wrapper(tag, extra_env={"VC_TEST_PAUSED": marks["paused"], "VC_TEST_GO": marks["go"],
+                                                 "VC_TEST_STAGE_RAN": marks["stage_ran"],
+                                                 "VC_TEST_STAGE_PID": marks["stage_pid"]},
+                                 preexec=preexec)
+        self.addCleanup(lambda: kill_hard(read_int(marks["stage_pid"])))
+        end = time.time() + 20
+        while not os.path.exists(marks["paused"]):
+            self.assertIsNone(run.proc.poll(), "wrapper exited before the stage lock helper paused\n"
+                              + read(run.out_path)[-600:])
+            self.assertLess(time.time(), end, "stage lock helper never paused\n" + read(run.out_path)[-600:])
+            time.sleep(0.02)
+        return run, marks
+
+    def release_and_check(self, run, marks, want_rc):
+        time.sleep(0.3)
+        open(marks["go"], "w").close()
+        try:
+            rc = run.proc.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            self.fail("wrapper still running 25 s after the lock helper was released\n"
+                      + read(run.out_path)[-600:])
+        out = read(run.out_path)
+        self.assertEqual(rc, want_rc, out)
+        self.assertFalse(os.path.exists(marks["stage_ran"]),
+                         "the stage ran although the cancel arrived before the lock helper was ready\n" + out[-600:])
+        self.assertNoBanner(out)
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after exit")
+        self.assertFalse(group_alive(run.proc.pid), "stray processes left in the wrapper's process group")
+        self.assertFalse(group_alive(read_int(marks["stage_pid"])), "stage process group survived")
+        self.f.check_clean()
+
+
+class T38_SigintInheritedIgnoredUsr1(PausedStartBase):
+    def test_T38_sigint_before_helper_ready_with_sigusr1_ignored(self):
+        run, marks = self.start_paused("t38", preexec=ignore_usr1)
+        os.kill(run.proc.pid, signal.SIGINT)  # the wrapper PID only
+        self.release_and_check(run, marks, want_rc=130)
+
+
+class T39_SigtermBeforeHelperReady(PausedStartBase):
+    def test_T39_sigterm_before_helper_ready_exact_143(self):
+        run, marks = self.start_paused("t39")
+        os.kill(run.proc.pid, signal.SIGTERM)  # the wrapper PID only
+        self.release_and_check(run, marks, want_rc=143)
+
+
+class T40_WrapperKilledBeforeGo(PausedStartBase):
+    def test_T40_wrapper_killed_before_go_helper_does_not_start_stage(self):
+        run, marks = self.start_paused("t40")
+        os.kill(run.proc.pid, signal.SIGKILL)  # the wrapper cannot clean up
+        end = time.time() + 5
+        while run.proc.poll() is None and time.time() < end:
+            time.sleep(0.02)
+        self.assertIsNotNone(run.proc.poll(), "wrapper survived SIGKILL")
+        self.assertTrue(group_alive(run.proc.pid), "lock helper should still be paused in the wrapper's group")
+        open(marks["go"], "w").close()
+        violation = None
+        end = time.time() + 15
+        while time.time() < end:
+            if os.path.exists(marks["stage_ran"]):
+                violation = "the stage started although the wrapper was killed before GO"
+                break
+            if not group_alive(run.proc.pid) and not group_alive(read_int(marks["stage_pid"])):
+                break
+            time.sleep(0.05)
+        out = read(run.out_path)
+        self.assertIsNone(violation, (violation or "") + "\n" + out[-600:])
+        self.assertFalse(group_alive(run.proc.pid), "lock helper still alive 15 s after GO")
+        self.assertFalse(group_alive(read_int(marks["stage_pid"])), "stage process group survived")
+        self.assertFalse(os.path.exists(marks["stage_ran"]), "stage marker appeared")
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after the helper is gone")
+        self.assertNoBanner(out)
         self.f.check_clean()
 
 

@@ -58,10 +58,12 @@ USAGE
 # (it stops the whole step group). locked_run then returns the cancel status only
 # after the helper has exited. With no helper running (e.g. at the consent prompt)
 # the script exits at once. The first signal received sets the cancel status.
-# Readiness handshake: a background helper inherits SIG_IGN for SIGINT until it
-# installs its own handlers, so a signal forwarded earlier would be lost. The helper
-# therefore sends SIGUSR1 to this script once its handlers and lock are in place;
-# only then is a pending cancel forwarded (from on_ready or the wait loop, once).
+# Start handshake (signal-independent: file markers, no signal is used): the lock helper creates a READY
+# file once its handlers and lock are in place, then waits for a GO file. The
+# helper starts the step only after GO and only if no cancel was recorded and its
+# parent is still this script (checked by pid). A signal that arrives before READY
+# is recorded by the trap and forwarded to the helper once READY exists, so an
+# early Ctrl-C stops the step before it starts, whatever the inherited dispositions.
 CANCEL_CODE=""
 PENDING_SIGNAL=""
 HELPER_PID=""
@@ -76,11 +78,6 @@ deliver_pending() {
         kill -s "$PENDING_SIGNAL" "$HELPER_PID" 2>/dev/null
     fi
     return 0
-}
-
-on_ready() {
-    HELPER_READY=1
-    deliver_pending
 }
 
 on_cancel() {
@@ -109,13 +106,25 @@ locked_run() {
     HELPER_PID=""
     HELPER_READY=0
     FORWARDED=0
-    trap 'on_ready' USR1
     LOCK_RUN_ACTIVE=1
+    # Private folder (mode 700) for the READY and GO marker files. Removed below on every exit.
+    # Absolute path: the tests run the script with a PATH that holds only the stubs (see C8).
+    HS_DIR=$(/usr/bin/mktemp -d 2>/dev/null) || HS_DIR=""
+    if [ -z "$HS_DIR" ]; then
+        LOCK_RUN_ACTIVE=0
+        echo "cannot create a private temp folder for the step handshake"
+        return 1
+    fi
+    READY_FILE="$HS_DIR/ready"
+    GO_FILE="$HS_DIR/go"
     "$PYBIN" -c '
 import fcntl, os, signal, subprocess, sys, time
 
 lock_path = sys.argv[1]
-cmd = sys.argv[2:]
+ready_path = sys.argv[2]
+go_path = sys.argv[3]
+wrapper_pid = int(sys.argv[4])
+cmd = sys.argv[5:]
 try:
     grace = float(os.environ.get("VC_KILL_GRACE", "10"))
 except ValueError:
@@ -160,15 +169,56 @@ try:
 except OSError:
     sys.exit(75)
 
-if state["sig"] is not None:
+
+def abort(code, msg):
     os.close(fd)
-    sys.exit(128 + state["sig"])
-# Readiness handshake: tell the wrapper that the handlers and the lock are in place,
-# once, before the step starts.
+    if msg:
+        sys.stderr.write(msg + "\n")
+        sys.stderr.flush()
+    sys.exit(code)
+
+
+def drop_handshake():
+    # Remove the private handshake folder (READY, GO, then the folder). Errors are ignored.
+    folder = os.path.dirname(ready_path)
+    for path in (ready_path, go_path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    try:
+        os.rmdir(folder)
+    except OSError:
+        pass
+
+
+def gate_problem():
+    if state["sig"] is not None:
+        return 128 + state["sig"], None
+    if os.getppid() != wrapper_pid:
+        drop_handshake()
+        return 1, "the setup wrapper went away before the step was released; the step was not started"
+    return None, None
+
+
+# Start handshake: the lock and the handlers are in place, so announce READY. The step
+# starts only after the GO file of the wrapper, and never after a cancel or a dead wrapper.
 try:
-    os.kill(os.getppid(), signal.SIGUSR1)
-except OSError:
-    pass
+    open(ready_path, "w").close()
+except OSError as exc:
+    abort(1, "cannot create the handshake marker: %s" % exc)
+deadline = time.time() + 60
+while not os.path.exists(go_path):
+    code, msg = gate_problem()
+    if code is not None:
+        abort(code, msg)
+    if time.time() >= deadline:
+        drop_handshake()
+        abort(1, "no start signal from the setup wrapper within 60 s; the step was not started")
+    time.sleep(0.01)
+code, msg = gate_problem()
+if code is not None:
+    abort(code, msg)
 try:
     child = subprocess.Popen(cmd, start_new_session=True)
 except OSError as exc:
@@ -222,9 +272,18 @@ else:
     code = rc
 os.close(fd)
 sys.exit(code)
-' "$REPO/easy/.lock" "$@" <&0 &
+' "$REPO/easy/.lock" "$READY_FILE" "$GO_FILE" "$$" "$@" <&0 &
     HELPER_PID=$!
-    deliver_pending
+    # Until READY exists (or the helper has exited) only record signals: the trap runs
+    # between the 20 ms sleeps. Nothing is forwarded before the helper's handlers exist.
+    while kill -0 "$HELPER_PID" 2>/dev/null && [ ! -e "$READY_FILE" ]; do
+        sleep 0.02
+    done
+    if [ -e "$READY_FILE" ]; then
+        HELPER_READY=1
+        deliver_pending
+        : > "$GO_FILE"
+    fi
     while kill -0 "$HELPER_PID" 2>/dev/null; do
         deliver_pending
         wait "$HELPER_PID" 2>/dev/null
@@ -234,6 +293,7 @@ sys.exit(code)
     LOCK_RC=$?
     HELPER_PID=""
     LOCK_RUN_ACTIVE=0
+    rm -rf -- "$HS_DIR"
     if [ -n "$CANCEL_CODE" ]; then
         return "$CANCEL_CODE"
     fi
