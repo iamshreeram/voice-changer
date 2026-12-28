@@ -1186,5 +1186,184 @@ class T40_WrapperKilledBeforeGo(PausedStartBase):
         self.f.check_clean()
 
 
+# ============================================================================================ rev 6 (T41-T42)
+# sleep shim for T41. The only sleep that setup.sh runs before GO is the READY poll in locked_run, so the first call
+# blocks the wrapper there while the lock helper is already running. Later calls exec the real /bin/sleep.
+SLEEP_SHIM = (
+    "#!/bin/sh\n"
+    "if [ ! -e \"$VC_TEST_SLEEP_STARTED\" ]; then\n"
+    "    echo $$ > \"$VC_TEST_SLEEP_STARTED\"\n"
+    "    i=0\n"
+    "    while [ ! -e \"$VC_TEST_RELEASE_SLEEP\" ] && [ \"$i\" -lt 400 ]; do\n"
+    "        /bin/sleep 0.05\n"
+    "        i=$((i + 1))\n"
+    "    done\n"
+    "fi\n"
+    "exec /bin/sleep \"$@\"\n"
+)
+# easy/setup.sh stub for T42: holds the step open until $VC_TEST_RELEASE exists (bounded to about 20 s).
+STAGE_HOLD_BODY = (
+    "#!/bin/bash\n"
+    ': > "$VC_TEST_STAGE_RAN"\n'
+    "i=0\n"
+    'while [ ! -e "$VC_TEST_RELEASE" ] && [ "$i" -lt 400 ]; do\n'
+    "  sleep 0.05\n"
+    "  i=$((i + 1))\n"
+    "done\n"
+    "exit 0\n"
+)
+
+
+def process_table():
+    """(pid, ppid) for every process, read from ps."""
+    out = subprocess.run(["/bin/ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+    table = []
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and all(f.isdigit() for f in fields):
+            table.append((int(fields[0]), int(fields[1])))
+    return table
+
+
+def children_of(parent):
+    if parent <= 0:
+        return []
+    return [pid for pid, ppid in process_table() if ppid == parent and pid != parent]
+
+
+def kill_pid(pid, sig=signal.SIGKILL):
+    """Best-effort signal to one process (cleanup only). Never signals a process group."""
+    if pid > 0:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def find_lock_helper(wrapper_pid, lock_path):
+    """(helper_pid, ready_path, go_path) of the lock helper that the wrapper started, read from the helper's argv.
+
+    locked_run starts the helper as: python3 -c CODE LOCK READY GO WRAPPER_PID CMD... so the two marker paths
+    follow the lock path. Returns None if no such child of the wrapper exists.
+    """
+    pattern = re.compile(re.escape(lock_path) + (r" (\S+) (\S+) %d(?!\d)" % wrapper_pid))
+    for pid in children_of(wrapper_pid):
+        args = subprocess.run(["/bin/ps", "-ww", "-o", "args=", "-p", str(pid)],
+                              capture_output=True, text=True).stdout
+        match = pattern.search(args)
+        if match:
+            return pid, match.group(1), match.group(2)
+    return None
+
+
+def kill_tree_under(pid):
+    """Freeze pid so it cannot fork, SIGKILL its children, then SIGKILL pid. Cleanup only."""
+    if pid <= 0:
+        return
+    kill_pid(pid, signal.SIGSTOP)
+    for child in children_of(pid):
+        kill_pid(child)
+    kill_pid(pid)
+
+
+def cleanup_leftovers(found, release_path):
+    """Cleanup only, runs even on failure: release a blocked sleep shim, kill the helper the test found, and
+    remove the handshake folder the test found."""
+    open(release_path, "w").close()
+    kill_tree_under(found.get("shim", 0))
+    kill_pid(found.get("helper", 0))
+    if found.get("ready"):
+        shutil.rmtree(os.path.dirname(found["ready"]), ignore_errors=True)
+
+
+class T41_WrapperKilledBetweenReadyAndGo(StageCancelBase):
+    def test_T41_wrapper_killed_while_helper_waits_between_ready_and_go(self):
+        self.f.stub_easy_setup(STAGE_RAN_BODY)
+        # The fixture's sleep is a symlink to /bin/sleep: remove it first, write() would follow the link.
+        os.remove(os.path.join(self.f.bin, "sleep"))
+        write(os.path.join(self.f.bin, "sleep"), SLEEP_SHIM)
+        marks = {name: os.path.join(self.f.tmp, name) for name in ("sleep_started", "release_sleep", "stage_ran")}
+        found = {}
+        run = self.start_wrapper("t41", extra_env={"VC_TEST_SLEEP_STARTED": marks["sleep_started"],
+                                                   "VC_TEST_RELEASE_SLEEP": marks["release_sleep"],
+                                                   "VC_TEST_STAGE_RAN": marks["stage_ran"]})
+        self.addCleanup(cleanup_leftovers, found, marks["release_sleep"])
+        # Wait until the wrapper is blocked in its READY poll, the helper has written READY and holds the lock.
+        end = time.time() + 20
+        while True:
+            self.assertIsNone(run.proc.poll(), "wrapper exited before the helper reached READY\n"
+                              + read(run.out_path)[-600:])
+            shim_pid = read_int(marks["sleep_started"])
+            if shim_pid > 0:
+                found["shim"] = shim_pid
+            helper = find_lock_helper(run.proc.pid, self.f.lock)
+            if helper:
+                found.update(helper=helper[0], ready=helper[1])
+            if helper and shim_pid > 0 and os.path.exists(helper[1]) and not lock_free(self.f.lock):
+                break
+            self.assertLess(time.time(), end, "helper never reached READY while the wrapper was blocked\n"
+                            + read(run.out_path)[-600:])
+            time.sleep(0.02)
+        helper_pid, ready, go = helper
+        self.assertFalse(os.path.exists(go), "GO exists before the wrapper was killed")
+        self.assertFalse(os.path.exists(marks["stage_ran"]), "the stage ran before the wrapper was killed")
+        self.assertFalse(lock_free(self.f.lock), "lock helper must hold the lock before the kill")
+        # SIGKILL the wrapper (it cannot clean up), then the blocked shim and its sleep child.
+        os.kill(run.proc.pid, signal.SIGKILL)
+        self.assertEqual(run.proc.wait(timeout=5), -signal.SIGKILL, read(run.out_path)[-600:])
+        kill_tree_under(shim_pid)
+        # The helper must notice that its parent is gone, exit by itself, and never start the stage.
+        violation = None
+        end = time.time() + 15
+        while pid_alive(helper_pid) and time.time() < end:
+            if os.path.exists(marks["stage_ran"]):
+                violation = "the stage started after its wrapper was killed"
+                break
+            time.sleep(0.05)
+        out = read(run.out_path)
+        self.assertIsNone(violation, (violation or "") + "\n" + out[-600:])
+        self.assertFalse(pid_alive(helper_pid), "lock helper still alive 15 s after its wrapper was killed")
+        self.assertFalse(os.path.exists(marks["stage_ran"]), "stage marker appeared")
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after the helper exits")
+        self.assertFalse(os.path.exists(ready), "READY file survived the helper")
+        self.assertFalse(os.path.exists(os.path.dirname(ready)), "handshake directory survived the helper")
+        self.assertNoBanner(out)
+        self.f.check_clean()
+
+
+class T42_HelperRemovesHandshakeAfterGo(StageCancelBase):
+    def test_T42_helper_removes_handshake_files_after_go(self):
+        self.f.stub_easy_setup(STAGE_HOLD_BODY)
+        marks = {name: os.path.join(self.f.tmp, name) for name in ("stage_ran", "release")}
+        found = {}
+        run = self.start_wrapper("t42", extra_env={"VC_TEST_STAGE_RAN": marks["stage_ran"],
+                                                   "VC_TEST_RELEASE": marks["release"]})
+        self.addCleanup(cleanup_leftovers, found, marks["release"])
+        end = time.time() + 20
+        while not os.path.exists(marks["stage_ran"]):
+            self.assertIsNone(run.proc.poll(), "wrapper exited before the stage started\n" + read(run.out_path)[-600:])
+            self.assertLess(time.time(), end, "stage never started\n" + read(run.out_path)[-600:])
+            time.sleep(0.05)
+        helper = find_lock_helper(run.proc.pid, self.f.lock)
+        self.assertIsNotNone(helper, "lock helper not found in the process table while the stage runs")
+        helper_pid, ready, go = helper
+        found.update(helper=helper_pid, ready=ready)
+        handshake = os.path.dirname(ready)
+        # GO was consumed (the stage is running). The helper should drop READY and GO; allow it up to 5 s.
+        end = time.time() + 5
+        while (os.path.exists(ready) or os.path.exists(go)) and time.time() < end:
+            time.sleep(0.05)
+        listing = sorted(os.listdir(handshake)) if os.path.isdir(handshake) else "missing"
+        self.assertFalse(os.path.exists(ready), "READY still present while the stage runs; ls: %s" % listing)
+        self.assertFalse(os.path.exists(go), "GO still present after it was consumed; ls: %s" % listing)
+        open(marks["release"], "w").close()
+        rc = run.proc.wait(timeout=25)
+        out = read(run.out_path)
+        self.assertEqual(rc, 0, out)
+        self.assertBanner(out)
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after exit")
+        self.f.check_clean()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

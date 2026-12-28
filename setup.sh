@@ -207,18 +207,20 @@ try:
     open(ready_path, "w").close()
 except OSError as exc:
     abort(1, "cannot create the handshake marker: %s" % exc)
-deadline = time.time() + 60
+deadline = time.monotonic() + 60
 while not os.path.exists(go_path):
     code, msg = gate_problem()
     if code is not None:
         abort(code, msg)
-    if time.time() >= deadline:
+    if time.monotonic() >= deadline:
         drop_handshake()
         abort(1, "no start signal from the setup wrapper within 60 s; the step was not started")
     time.sleep(0.01)
 code, msg = gate_problem()
 if code is not None:
     abort(code, msg)
+# GO passed the gates: the helper removes its handshake folder itself, then starts the step.
+drop_handshake()
 try:
     child = subprocess.Popen(cmd, start_new_session=True)
 except OSError as exc:
@@ -293,6 +295,7 @@ sys.exit(code)
     LOCK_RC=$?
     HELPER_PID=""
     LOCK_RUN_ACTIVE=0
+    # The helper has normally removed the folder already after GO; rm -rf is silent when it is gone.
     rm -rf -- "$HS_DIR"
     if [ -n "$CANCEL_CODE" ]; then
         return "$CANCEL_CODE"
