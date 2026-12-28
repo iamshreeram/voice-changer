@@ -1,0 +1,635 @@
+"""Tests for the root-level bootstrap script  <repo>/setup.sh  (DESIGN rev 4, tests T01-T24).
+
+Run:  python3 -m unittest easy.test_setup_root
+
+Hermetic by construction:
+  * every run uses a constructed environment: PATH is ONE fixture directory (symlinks to a whitelist of system
+    tools plus per-test stubs for uname, sw_vers, python3, uv, brew ...). env, bash and true are deliberately NOT
+    on that PATH: the script must use "$BASH", "$PYBIN", /usr/bin/env and /usr/bin/true by absolute path.
+  * the host's brew/uv are unreachable; forbidden tools (sudo curl wget pip pip3 git xcode-select npm) are stubs
+    that log and exit 99; every run asserts that log stays empty.
+  * easy/setup.sh and easy/get_models_standalone.sh are stubs that log their cwd/argv/env to one calls log.
+  * the repo path and the bin path contain a space AND an apostrophe so every quoting bug shows up everywhere.
+  * everything runs under /bin/bash (3.2 on macOS); the version is printed once so it is in the test output.
+"""
+import fcntl
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(HERE)
+SETUP_SRC = os.path.join(REPO_ROOT, "setup.sh")
+REAL_EASY_SETUP = os.path.join(HERE, "setup.sh")
+BASH = "/bin/bash"
+WEIRD_REPO = "Sam's Voice Changer"
+WEIRD_BIN = "Sam's bin"
+SYSTEM_TOOLS = ["cat", "sed", "grep", "tr", "head", "tail", "dirname", "basename", "mkdir", "rm", "touch", "id",
+                "date", "sleep", "ls", "chmod", "sh", "wc", "awk", "cut", "sort", "expr", "readlink", "printf", "tee", "uniq"]
+FORBIDDEN = ["sudo", "curl", "wget", "pip", "pip3", "git", "xcode-select", "npm"]
+BANNER_START = "bash easy/VoiceChanger.command"
+BANNER_ALT = "python3 easy/vc_easy.py run"
+
+
+def write(path, text, mode=0o755):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+    os.chmod(path, mode)
+
+
+def read(path):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return ""
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_free(lock_path):
+    """True if the flock on lock_path can be taken right now (and is released again)."""
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return True
+    finally:
+        os.close(fd)
+
+
+class Fix:
+    """One temp tree: repo (with the real setup.sh copied in), stub easy/ scripts, fixture bin, fake HOME."""
+
+    def __init__(self, tmp):
+        self.tmp = tmp
+        self.repo = os.path.join(tmp, WEIRD_REPO)
+        self.bin = os.path.join(tmp, WEIRD_BIN)
+        self.home = os.path.join(tmp, "home")
+        self.hal = os.path.join(tmp, "hal")
+        self.calls = os.path.join(tmp, "calls.log")
+        self.forbidden = os.path.join(tmp, "forbidden.log")
+        self.lock = os.path.join(self.repo, "easy", ".lock")
+        for d in (self.repo, self.bin, self.home, self.hal, os.path.join(tmp, "tmpdir"), os.path.join(self.repo, "easy")):
+            os.makedirs(d, exist_ok=True)
+        shutil.copy(SETUP_SRC, os.path.join(self.repo, "setup.sh"))
+        os.chmod(os.path.join(self.repo, "setup.sh"), 0o755)
+        for name in SYSTEM_TOOLS:
+            for d in ("/bin", "/usr/bin"):
+                src = os.path.join(d, name)
+                if os.path.exists(src):
+                    os.symlink(src, os.path.join(self.bin, name))
+                    break
+        for name in FORBIDDEN:
+            write(os.path.join(self.bin, name),
+                  '#!/bin/sh\necho "%s $*" >> "$VC_TEST_FORBIDDEN"\nexit 99\n' % name)
+        write(os.path.join(self.bin, "uname"),
+              '#!/bin/sh\ncase "$1" in -s) echo "${FAKE_UNAME_S:-Darwin}";; -m) echo "${FAKE_UNAME_M:-arm64}";; '
+              '*) echo "${FAKE_UNAME_S:-Darwin}";; esac\n')
+        write(os.path.join(self.bin, "sw_vers"), '#!/bin/sh\necho "99.1"\n')
+        self.add_python()
+        self.stub_easy_setup()
+        self.stub_extras()
+
+    # ---- stubs -------------------------------------------------------------------------------------------
+    def add_python(self, mode="real"):
+        path = os.path.join(self.bin, "python3")
+        if os.path.exists(path):
+            os.remove(path)
+        if mode == "none":
+            return
+        real = os.path.realpath(sys.executable)
+        if mode == "real":
+            write(path, "#!/bin/sh\nexec '%s' \"$@\"\n" % real)
+        elif mode == "old":  # runs, but the >=3.8 check (which mentions version_info) fails
+            write(path, '#!/bin/sh\ncase "$*" in *version_info*) exit 1;; esac\nexec \'%s\' "$@"\n' % real)
+
+    def add_uv(self, where=None, version="9.9.9", works=True):
+        path = os.path.join(where or self.bin, "uv")
+        write(path, '#!/bin/sh\n%s\necho "uv %s"\n' % ("" if works else "exit 1", version))
+        return path
+
+    def add_brew(self, rc=0, makes_uv=True):
+        uvpath = os.path.join(self.bin, "uv")
+        mk = ('printf "%%s\\n" "#!/bin/sh" "echo uv 9.9.9" > "%s"; chmod 755 "%s"' % (uvpath, uvpath)) if makes_uv else "true"
+        write(os.path.join(self.bin, "brew"),
+              '#!/bin/sh\necho "brew $*" >> "$VC_TEST_CALLS"\nif [ "%d" -eq 0 ]; then %s; fi\nexit %d\n' % (rc, mk, rc))
+
+    def stub_easy_setup(self, body=None):
+        write(os.path.join(self.repo, "easy", "setup.sh"), body or (
+            '#!/bin/bash\n'
+            'echo "setup pwd=$(pwd -P) argv=$*" >> "$VC_TEST_CALLS"\n'
+            'echo "STUB-SETUP-RAN"\n'
+            'if [ -n "${STUB_HANG:-}" ]; then\n'
+            '  echo $$ > "$STUB_PIDFILE"\n'
+            '  sh -c \'trap "" INT TERM HUP; echo $$ > "$STUB_WORKERFILE"; exec sleep 30\' &\n'
+            '  sleep 30\n'
+            'fi\n'
+            'if [ -n "${STUB_CHILD_UV:-}" ]; then\n'
+            '  export PATH="$VC_EXTRA_PATH:$PATH"\n'
+            '  echo "child_uv=$(command -v uv)" >> "$VC_TEST_CALLS"\n'
+            'fi\n'
+            'exit "${STUB_SETUP_RC:-0}"\n'))
+
+    def stub_extras(self):
+        write(os.path.join(self.repo, "easy", "get_models_standalone.sh"),
+              '#!/bin/bash\n'
+              'echo "extras pwd=$(pwd -P) argv=$* NO_PAUSE=${VC_NO_PAUSE-unset}" >> "$VC_TEST_CALLS"\n'
+              'exit "${STUB_EXTRA_RC:-0}"\n')
+
+    # ---- running -----------------------------------------------------------------------------------------
+    def env(self, extra=None):
+        e = {"PATH": self.bin, "HOME": self.home, "TMPDIR": os.path.join(self.tmp, "tmpdir"), "LC_ALL": "C",
+             "VC_EXTRA_PATH": "", "VC_HAL_DIR": self.hal, "VC_KILL_GRACE": "1",
+             "VC_TEST_CALLS": self.calls, "VC_TEST_FORBIDDEN": self.forbidden,
+             "FAKE_UNAME_S": "Darwin", "FAKE_UNAME_M": "arm64"}
+        e.update(extra or {})
+        return e
+
+    def run(self, args=(), extra_env=None, cwd=None, stdin=subprocess.DEVNULL, timeout=60):
+        proc = subprocess.run([BASH, os.path.join(self.repo, "setup.sh")] + list(args), env=self.env(extra_env),
+                              cwd=cwd or self.tmp, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=timeout)
+        self.check_clean()
+        return proc.returncode, proc.stdout
+
+    def check_clean(self):
+        forbidden = read(self.forbidden)
+        if forbidden:
+            raise AssertionError("forbidden tool was called: %s" % forbidden)
+
+    def run_pty(self, args, answers, extra_env=None, timeout=30):
+        """Run with a real tty as stdin/stdout. answers: list of (wait_for_text, bytes_to_send)."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.tmp)
+            os.execve(BASH, [BASH, os.path.join(self.repo, "setup.sh")] + list(args), self.env(extra_env))
+        out = b""
+        deadline = time.time() + timeout
+        pending = list(answers)
+        status = None
+        while time.time() < deadline:
+            r, _, _ = select.select([fd], [], [], 0.2)
+            if r:
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    break
+                out += chunk
+                if pending and pending[0][0].encode() in out:
+                    os.write(fd, pending.pop(0)[1])
+        try:
+            _, status = os.waitpid(pid, 0)
+        except ChildProcessError:
+            status = 0
+        finally:
+            os.close(fd)
+        self.check_clean()
+        return os.waitstatus_to_exitcode(status), out.decode("utf-8", "replace")
+
+    def calls_list(self):
+        return [line for line in read(self.calls).splitlines() if line.strip()]
+
+    def calls_of(self, name):
+        return [c for c in self.calls_list() if c.startswith(name + " ")]
+
+
+class RootSetupBase(unittest.TestCase):
+    def setUp(self):
+        self.tmpobj = tempfile.TemporaryDirectory(prefix="vcroot-")
+        self.addCleanup(self.tmpobj.cleanup)
+        self.f = Fix(os.path.realpath(self.tmpobj.name))
+        self.f.add_uv()
+
+    def assertBanner(self, out):
+        self.assertIn(BANNER_START, out)
+        self.assertIn(BANNER_ALT, out)
+        self.assertIn("BlackHole 2ch", out)
+        self.assertIn("Ctrl-C", out)
+        self.assertIn("easy/config.env", out)
+        self.assertIn("rm -rf easy/.venv easy/.setup_done && bash setup.sh", out)
+
+    def assertNoBanner(self, out):
+        self.assertNotIn(BANNER_START, out)
+        self.assertNotIn(BANNER_ALT, out)
+
+
+# ============================================================================================ static checks
+class T01_Static(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.exists(SETUP_SRC), "root setup.sh does not exist yet")
+        self.src = read(SETUP_SRC)
+
+    def test_syntax_and_mode(self):
+        print("bash used by the tests:", subprocess.check_output([BASH, "--version"], text=True).splitlines()[0])
+        self.assertEqual(subprocess.call([BASH, "-n", SETUP_SRC]), 0)
+        self.assertTrue(os.access(SETUP_SRC, os.X_OK), "setup.sh must be executable")
+        self.assertTrue(self.src.startswith("#!/bin/bash"))
+
+    def test_no_set_e_no_sudo_no_bash4(self):
+        code = [ln for ln in self.src.splitlines() if not ln.lstrip().startswith("#")]
+        joined = "\n".join(code)
+        self.assertIsNone(re.search(r"\bset\s+-[a-zA-Z]*e", joined), "set -e is not allowed")
+        self.assertIsNone(re.search(r"\bsudo\b", joined), "sudo must never be executed")
+        for pat in (r"\bmapfile\b", r"\breadarray\b", r"declare\s+-A", r",,\}", r"\^\^\}", r"\bcoproc\b"):
+            self.assertIsNone(re.search(pat, joined), "bash>=4 construct: %s" % pat)
+
+    def test_absolute_helpers_and_defaults(self):
+        self.assertIn('"$BASH"', self.src)
+        self.assertIn("/usr/bin/env", self.src)
+        self.assertIn("/usr/bin/true", self.src)
+        self.assertRegex(self.src, r"\$\{VC_HAL_DIR-/Library/Audio/Plug-Ins/HAL\}")
+        self.assertRegex(self.src, r"\$\{VC_EXTRA_PATH-[^}]*\}")
+
+    def test_T19d_no_env_flag_lock_bypass(self):
+        self.assertNotIn("VC_SETUP_LOCKED", self.src)
+
+    def test_T22_default_path_matches_real_easy_setup(self):
+        real = read(REAL_EASY_SETUP)
+        m = re.search(r'^export PATH="([^"]*?):\$PATH"', real, re.M)
+        self.assertIsNotNone(m, "could not find the export PATH line in easy/setup.sh")
+        m2 = re.search(r"\$\{VC_EXTRA_PATH-([^}]*)\}", self.src)
+        self.assertIsNotNone(m2)
+        self.assertEqual(m2.group(1), m.group(1), "root setup.sh default PATH prefix drifted from easy/setup.sh")
+
+
+# ============================================================================================ preflight
+class T02_Platform(RootSetupBase):
+    def test_not_darwin(self):
+        rc, out = self.f.run(extra_env={"FAKE_UNAME_S": "Linux"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Linux", out)
+        self.assertEqual(self.f.calls_list(), [])
+        self.assertNoBanner(out)
+
+    def test_not_arm64(self):
+        rc, out = self.f.run(extra_env={"FAKE_UNAME_M": "x86_64"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("x86_64", out)
+        self.assertEqual(self.f.calls_list(), [])
+
+    def test_incomplete_checkout(self):
+        os.remove(os.path.join(self.f.repo, "easy", "setup.sh"))
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("easy/setup.sh", out)
+        self.assertEqual(self.f.calls_list(), [])
+
+
+class T05_Python(RootSetupBase):
+    def test_python_absent_no_brew(self):
+        self.f.add_python("none")
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        for text in ("xcode-select --install", "https://brew.sh", "brew install python"):
+            self.assertIn(text, out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_python_too_old(self):
+        self.f.add_python("old")
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("3.8", out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_python_absent_with_brew_only_brew_hint(self):
+        self.f.add_python("none")
+        self.f.add_brew()
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("brew install python", out)
+        self.assertNotIn("https://brew.sh", out)
+        self.assertEqual(self.f.calls_of("brew"), [], "brew must not be invoked for a hint")
+
+
+class T06_Uv(RootSetupBase):
+    def test_uv_present_brew_never_called(self):
+        self.f.add_brew()
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.f.calls_of("brew"), [])
+        self.assertRegex(out, r"uv: .*uv \(uv 9\.9\.9\)")
+        self.assertEqual(len(self.f.calls_of("setup")), 1)
+
+    def test_uv_missing_no_brew(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("brew install uv", out)
+        self.assertIn("https://brew.sh", out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_uv_missing_brew_no_consent_without_tty(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+        rc, out = self.f.run()
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.f.calls_of("brew"), [])
+        self.assertIn("brew install uv", out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_uv_missing_brew_yes_flag(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+        rc, out = self.f.run(["--yes"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.f.calls_of("brew"), ["brew install uv"])
+        self.assertEqual(len(self.f.calls_of("setup")), 1)
+        self.assertRegex(out, r"uv: .*uv \(uv 9\.9\.9\)")
+
+    def test_brew_fails(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew(rc=1, makes_uv=False)
+        rc, out = self.f.run(["--yes"])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+        self.assertNoBanner(out)
+
+    def test_brew_ok_but_uv_still_unusable(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew(rc=0, makes_uv=False)
+        rc, out = self.f.run(["--yes"])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.f.calls_of("brew"), ["brew install uv"])
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+
+@unittest.skipUnless(hasattr(os, "waitstatus_to_exitcode"), "needs Python 3.9+")
+class T10_Consent(RootSetupBase):
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+
+    def test_answer_yes(self):
+        rc, out = self.f.run_pty([], [("[y/N]", b"y\n")])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.f.calls_of("brew"), ["brew install uv"])
+
+    def test_answer_no(self):
+        rc, out = self.f.run_pty([], [("[y/N]", b"n\n")])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.f.calls_of("brew"), [])
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_eof(self):
+        rc, out = self.f.run_pty([], [("[y/N]", b"\x04")])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.f.calls_of("brew"), [])
+
+
+# ============================================================================================ main flow
+class T13_Flow(RootSetupBase):
+    def test_happy_path_from_other_cwd(self):
+        other = os.path.join(self.f.tmp, "elsewhere")
+        os.makedirs(other)
+        rc, out = self.f.run(cwd=other)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.f.calls_of("setup")), 1)
+        self.assertIn("argv= ", self.f.calls_of("setup")[0] + " ")
+        self.assertIn("pwd=" + self.f.repo + " ", self.f.calls_of("setup")[0] + " ")
+        self.assertEqual(self.f.calls_of("extras"), [])
+        self.assertBanner(out)
+        self.assertIn("macOS 99.1", out)
+        self.assertLess(out.index("STUB-SETUP-RAN"), out.index(BANNER_START), "banner must come after setup")
+
+    def test_banner_paths_are_shell_quoted(self):
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        lines = [ln.strip() for ln in out.splitlines()]
+        cd_lines = [ln for ln in lines if ln.startswith("cd ")]
+        self.assertTrue(cd_lines, out)
+        shown = subprocess.run([BASH, "-c", cd_lines[0] + "; pwd -P"], capture_output=True, text=True)
+        self.assertEqual(shown.stdout.strip(), os.path.realpath(self.f.repo), shown.stderr)
+        py_lines = [ln for ln in lines if ln.endswith(" easy/vc_easy.py run") and not ln.startswith(("python3", "bash"))]
+        self.assertTrue(py_lines, out)
+        prefix = py_lines[0][: -len(" easy/vc_easy.py run")]
+        ran = subprocess.run([BASH, "-c", prefix + ' -c "print(4321)"'], capture_output=True, text=True)
+        self.assertEqual(ran.stdout.strip(), "4321", ran.stderr)
+
+    def test_setup_fails(self):
+        for extra in ([], ["--extra-voices"]):
+            with self.subTest(args=extra):
+                try:
+                    os.remove(self.f.calls)
+                except FileNotFoundError:
+                    pass
+                rc, out = self.f.run(extra, extra_env={"STUB_SETUP_RC": "5"})
+                self.assertEqual(rc, 1, out)
+                self.assertIn("exit 5", out)
+                self.assertIn("easy/logs", out)
+                self.assertNoBanner(out)
+                self.assertEqual(self.f.calls_of("extras"), [])
+
+    def test_idempotent_second_run(self):
+        def tree():
+            seen = set()
+            for dp, dn, fn in os.walk(self.f.repo):
+                for n in fn:
+                    seen.add(os.path.relpath(os.path.join(dp, n), self.f.repo))
+            return seen
+        rc1, out1 = self.f.run()
+        t1 = tree()
+        rc2, out2 = self.f.run()
+        self.assertEqual((rc1, rc2), (0, 0), out1 + out2)
+        self.assertEqual(tree(), t1)
+        self.assertEqual(len(self.f.calls_of("setup")), 2)
+        self.assertTrue(os.path.exists(self.f.lock), "the lock file must be left in place")
+
+
+class T15_Extras(RootSetupBase):
+    def test_extras_ok(self):
+        rc, out = self.f.run(["--extra-voices"])
+        self.assertEqual(rc, 0, out)
+        calls = self.f.calls_list()
+        kinds = [c.split()[0] for c in calls]
+        self.assertEqual(kinds, ["setup", "extras"], calls)
+        ex = self.f.calls_of("extras")[0]
+        self.assertIn("argv=--no-install --extra-voices NO_PAUSE=1", ex)
+        self.assertIn("pwd=" + self.f.repo + " ", ex + " ")
+        self.assertBanner(out)
+        self.assertIn("not load", out)
+        self.assertIn("macOS 99.1", out)
+
+    def test_extras_failure_exit_3(self):
+        rc, out = self.f.run(["--extra-voices"], extra_env={"STUB_EXTRA_RC": "1"})
+        self.assertEqual(rc, 3, out)
+        self.assertBanner(out)
+        self.assertIn("bash easy/get_models_standalone.sh --no-install --extra-voices", out)
+
+    def test_extras_not_requested_not_run(self):
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.f.calls_of("extras"), [])
+
+
+class T17_BlackHole(RootSetupBase):
+    def test_missing_is_a_warning_only(self):
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("brew install --cask blackhole-2ch", out)
+
+    def test_present_no_warning(self):
+        os.makedirs(os.path.join(self.f.hal, "BlackHole2ch.driver"))
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("brew install --cask blackhole-2ch", out)
+
+
+class T18_Args(RootSetupBase):
+    def test_help_variants_exit_0(self):
+        for args in (["--help"], ["-h"], ["--yes", "--help"], ["--help", "--bogus"], ["--extra-voices", "-h"]):
+            with self.subTest(args=args):
+                rc, out = self.f.run(args)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("--extra-voices", out)
+                self.assertIn("--yes", out)
+                self.assertEqual(self.f.calls_list(), [])
+
+    def test_unknown_option_exit_2(self):
+        for args in (["--bogus"], ["--bogus", "--help"], ["--extra-voices", "--nope"]):
+            with self.subTest(args=args):
+                rc, out = self.f.run(args)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("unknown option", out)
+                self.assertEqual(self.f.calls_list(), [])
+
+
+# ============================================================================================ lock (C5)
+class T19_Lock(RootSetupBase):
+    def hold_lock(self):
+        fd = os.open(self.f.lock, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.addCleanup(os.close, fd)
+        return fd
+
+    def test_busy_lock_exit_4_even_with_env_flag(self):
+        self.hold_lock()
+        rc, out = self.f.run(["--extra-voices"], extra_env={"VC_SETUP_LOCKED": "1"})
+        self.assertEqual(rc, 4, out)
+        self.assertIn("close it first", out)
+        self.assertEqual(self.f.calls_list(), [])
+        self.assertNoBanner(out)
+
+    def test_busy_before_any_prompt_or_brew(self):
+        os.remove(os.path.join(self.f.bin, "uv"))
+        self.f.add_brew()
+        self.hold_lock()
+        rc, out = self.f.run(["--yes"])
+        self.assertEqual(rc, 4, out)
+        self.assertEqual(self.f.calls_of("brew"), [])
+
+    def test_released_lock_runs_and_lock_file_stays(self):
+        fd = self.hold_lock()
+        rc, _ = self.f.run()
+        self.assertEqual(rc, 4)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        rc, out = self.f.run()
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.exists(self.f.lock))
+        self.assertTrue(lock_free(self.f.lock), "the lock must be free after a normal run")
+
+    def test_T19e_cancel_keeps_lock_until_whole_group_is_gone(self):
+        pidfile = os.path.join(self.f.tmp, "stub.pid")
+        workerfile = os.path.join(self.f.tmp, "worker.pid")
+        env = self.f.env({"STUB_HANG": "1", "STUB_PIDFILE": pidfile, "STUB_WORKERFILE": workerfile})
+        proc = subprocess.Popen([BASH, os.path.join(self.f.repo, "setup.sh")], env=env, cwd=self.f.tmp,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, start_new_session=True)
+        self.addCleanup(lambda: proc.poll() is None and os.killpg(proc.pid, signal.SIGKILL))
+        deadline = time.time() + 20
+        while time.time() < deadline and not (read(pidfile).strip() and read(workerfile).strip()):
+            time.sleep(0.05)
+        self.assertTrue(read(workerfile).strip(), "stub never started its worker")
+        worker = int(read(workerfile).strip())
+        stub = int(read(pidfile).strip())
+        self.assertTrue(pid_alive(worker) and pid_alive(stub))
+        self.assertFalse(lock_free(self.f.lock), "lock must be held while the installer runs")
+        os.killpg(proc.pid, signal.SIGINT)
+        violation = None
+        t_end = time.time() + 15
+        worker_gone_at = None
+        while time.time() < t_end:
+            alive = pid_alive(worker)
+            free = lock_free(self.f.lock)
+            if alive and free:
+                violation = "lock was free while the worker (pid %d) was still alive" % worker
+                break
+            if not alive and worker_gone_at is None:
+                worker_gone_at = time.time()
+            if proc.poll() is not None and not alive:
+                break
+            time.sleep(0.05)
+        out = proc.communicate(timeout=20)[0] if proc.poll() is None else proc.stdout.read()
+        self.assertIsNone(violation, violation)
+        self.assertFalse(pid_alive(worker), "worker survived the cancel")
+        self.assertFalse(pid_alive(stub), "stub survived the cancel")
+        self.assertGreaterEqual(proc.returncode, 128, out)
+        self.assertNoBanner(out)
+        self.assertEqual(self.f.calls_of("extras"), [])
+        self.assertTrue(lock_free(self.f.lock), "lock must be free after the group is gone")
+
+
+# ============================================================================================ uv equivalence (C12)
+class T21_UvEquivalence(RootSetupBase):
+    def dirs(self):
+        d1, d2 = os.path.join(self.f.tmp, "pre1"), os.path.join(self.f.tmp, "pre2")
+        os.makedirs(d1)
+        os.makedirs(d2)
+        return d1, d2
+
+    def test_wrapper_and_child_pick_the_same_uv(self):
+        d1, d2 = self.dirs()
+        u1 = self.f.add_uv(d1, "1.1.1")
+        self.f.add_uv(d2, "2.2.2")
+        self.f.add_uv(self.f.bin, "3.3.3")
+        extra = "%s:%s" % (d1, d2)
+        rc, out = self.f.run(extra_env={"VC_EXTRA_PATH": extra, "STUB_CHILD_UV": "1"})
+        self.assertEqual(rc, 0, out)
+        m = re.search(r"uv: (.*?) \(uv 1\.1\.1\)", out)
+        self.assertIsNotNone(m, out)
+        self.assertEqual(m.group(1), u1)
+        child = [c for c in self.f.calls_list() if c.startswith("child_uv=")]
+        self.assertEqual(child, ["child_uv=" + u1])
+
+    def test_stale_first_uv_is_reported_and_blocks(self):
+        d1, d2 = self.dirs()
+        stale = self.f.add_uv(d1, "0.0.1", works=False)
+        self.f.add_uv(d2, "2.2.2")
+        rc, out = self.f.run(extra_env={"VC_EXTRA_PATH": "%s:%s" % (d1, d2)})
+        self.assertEqual(rc, 1, out)
+        self.assertIn(stale, out)
+        self.assertEqual(self.f.calls_of("setup"), [])
+
+    def test_empty_components_are_dropped(self):
+        d1, _ = self.dirs()
+        self.f.add_uv(d1, "1.1.1")
+        rc, out = self.f.run(extra_env={"VC_EXTRA_PATH": ":%s::" % d1})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("(uv 1.1.1)", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

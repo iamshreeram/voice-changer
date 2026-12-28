@@ -1,0 +1,427 @@
+#!/bin/bash
+#
+# Voice Changer - root bootstrap for macOS on Apple Silicon.
+#
+# Usage:
+#   bash setup.sh [--extra-voices] [--yes]
+#   bash setup.sh --help
+#
+#   --extra-voices  also download the optional extra voice files (files only;
+#                   the app does not load them yet)
+#   --yes           allow "brew install uv" without asking, if uv is missing
+#   -h, --help      show usage and exit
+#
+# What it does: checks macOS + Apple Silicon, finds python3 (>= 3.8) and uv,
+# takes an exclusive lock on easy/.lock, runs easy/setup.sh (core setup), then
+# optionally easy/get_models_standalone.sh --no-install --extra-voices, and
+# finally prints how to start the voice changer.
+# It never runs sudo, never installs Homebrew, and only runs "brew install uv"
+# with consent.
+#
+# Supported platform: macOS on Apple Silicon (Darwin / arm64) only.
+# Written for the macOS system bash 3.2.
+#
+# Exit codes:
+#   0      success
+#   1      failure (platform, python, uv, or core setup failed)
+#   2      usage error (unknown option)
+#   3      core setup fine, but the optional extra voices failed (banner printed)
+#   4      busy: another setup or the voice changer holds easy/.lock
+#   128+N  cancelled by signal N
+#
+# TEST-ONLY overrides (not for normal use):
+#   VC_EXTRA_PATH   replaces the default directories prepended to PATH
+#   VC_HAL_DIR      replaces /Library/Audio/Plug-Ins/HAL (BlackHole driver check)
+#   VC_KILL_GRACE   seconds before SIGKILL when cancelling (default 10)
+
+usage() {
+    cat <<'USAGE'
+Usage: bash setup.sh [--extra-voices] [--yes]
+
+  --extra-voices  also download the optional extra voice files (files only;
+                  the app does not load them yet)
+  --yes           allow "brew install uv" without asking, if uv is missing
+  -h, --help      show this help and exit
+
+Run it from anywhere; the repository is found from this script's own path.
+Exit codes: 0 ok, 1 failure, 2 usage error, 3 extra voices failed (core OK),
+            4 busy (lock held), 128+N cancelled by signal N.
+USAGE
+}
+
+# Ctrl-C / TERM / HUP. A trap runs only after the foreground command (the lock
+# helper, which has already stopped the whole setup group) has finished.
+cancel_now() {
+    echo "cancelled"
+    exit "$1"
+}
+trap 'cancel_now 130' INT
+trap 'cancel_now 143' TERM
+trap 'cancel_now 129' HUP
+
+# Runs a command under the exclusive lock easy/.lock. The lock is held until the
+# whole process group of the command is gone. Exit 75 means the lock is busy.
+locked_run() {
+    "$PYBIN" -c '
+import fcntl, os, signal, subprocess, sys, time
+
+lock_path = sys.argv[1]
+cmd = sys.argv[2:]
+try:
+    grace = float(os.environ.get("VC_KILL_GRACE", "10"))
+except ValueError:
+    grace = 10.0
+state = {"sig": None, "t": None, "pgid": None}
+
+
+def signal_group(sig):
+    if state["pgid"] is None:
+        return
+    try:
+        os.killpg(state["pgid"], sig)
+    except ProcessLookupError:
+        pass
+
+
+def group_alive():
+    if state["pgid"] is None:
+        return False
+    try:
+        os.killpg(state["pgid"], 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def on_signal(signum, frame):
+    if state["sig"] is None:
+        state["sig"] = signum
+        state["t"] = time.time()
+    signal_group(signum)
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(sig, on_signal)
+
+fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(75)
+
+if state["sig"] is not None:
+    os.close(fd)
+    sys.exit(128 + state["sig"])
+try:
+    child = subprocess.Popen(cmd, start_new_session=True)
+except OSError as exc:
+    sys.stderr.write("cannot start %s: %s\n" % (cmd[0], exc))
+    os.close(fd)
+    sys.exit(127)
+state["pgid"] = child.pid
+if state["sig"] is not None:
+    signal_group(state["sig"])
+
+rc = None
+leftover_since = None
+term_at = None
+kill_deadline = None
+kill_at_cancel = None
+termed = False
+killed = False
+while True:
+    if rc is None:
+        rc = child.poll()
+    alive = group_alive()
+    if rc is not None and not alive:
+        break
+    now = time.time()
+    if killed and alive and now >= kill_deadline:
+        sys.stderr.write("warning: processes are still running in the setup group after SIGKILL; lock kept\n")
+        sys.exit(70)
+    if state["sig"] is not None:
+        if not killed and now >= state["t"] + grace:
+            signal_group(signal.SIGKILL)
+            killed = True
+            kill_deadline = now + 5
+    elif rc is not None:
+        if leftover_since is None:
+            leftover_since = now
+        if not termed and now - leftover_since >= 60:
+            signal_group(signal.SIGTERM)
+            termed = True
+            term_at = now
+        if termed and not killed and now - term_at >= grace:
+            signal_group(signal.SIGKILL)
+            killed = True
+            kill_deadline = now + 5
+    time.sleep(0.05)
+
+if state["sig"] is not None:
+    code = 128 + state["sig"]
+elif rc < 0:
+    code = 128 - rc
+else:
+    code = rc
+os.close(fd)
+sys.exit(code)
+' "$REPO/easy/.lock" "$@"
+}
+
+# Sets UV_PATH and UV_VER. Returns 0 usable, 1 not found, 2 found but "--version" fails.
+check_uv() {
+    UV_PATH=$(command -v uv 2>/dev/null)
+    if [ -z "$UV_PATH" ]; then
+        return 1
+    fi
+    if UV_VER=$("$UV_PATH" --version 2>/dev/null); then
+        return 0
+    fi
+    return 2
+}
+
+# ---------------------------------------------------------------- arguments
+EXTRA_VOICES=0
+ASSUME_YES=0
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help) usage; exit 0 ;;
+        --extra-voices) EXTRA_VOICES=1 ;;
+        --yes) ASSUME_YES=1 ;;
+        *) echo "unknown option: $ARG"; usage; exit 2 ;;
+    esac
+done
+
+# ---------------------------------------------------------------- repo root
+REPO=$(cd "$(dirname "$0")" && pwd) || { echo "cannot find the repository folder"; exit 1; }
+cd "$REPO" || { echo "cannot enter the repository folder: $REPO"; exit 1; }
+
+# ---------------------------------------------------------------- platform
+echo "==> Checking the platform"
+OS_NAME=$(uname -s)
+if [ "$OS_NAME" != "Darwin" ]; then
+    echo "unsupported OS: $OS_NAME. Voice Changer setup supports macOS on Apple Silicon only."
+    exit 1
+fi
+ARCH=$(uname -m)
+if [ "$ARCH" != "arm64" ]; then
+    echo "unsupported CPU: $ARCH. Voice Changer setup needs macOS on Apple Silicon (arm64)."
+    exit 1
+fi
+OS_VER=$(sw_vers -productVersion 2>/dev/null) || OS_VER=""
+if [ -z "$OS_VER" ]; then
+    OS_VER=unknown
+fi
+echo "platform: macOS $OS_VER, $ARCH"
+
+if [ ! -f "$REPO/easy/setup.sh" ]; then
+    echo "easy/setup.sh is missing from this folder: the checkout is incomplete."
+    echo "Get the full repository and run this script again."
+    exit 1
+fi
+
+# ---------------------------------------------------------------- PATH
+# Same prepended directories as easy/setup.sh. Empty components are dropped.
+VC_PREPEND_RAW="${VC_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}"
+PREPEND=""
+REST="$VC_PREPEND_RAW"
+while [ -n "$REST" ]; do
+    PART="${REST%%:*}"
+    if [ "$REST" = "$PART" ]; then
+        REST=""
+    else
+        REST="${REST#*:}"
+    fi
+    if [ -n "$PART" ]; then
+        PREPEND="${PREPEND:+$PREPEND:}$PART"
+    fi
+done
+if [ -n "$PREPEND" ]; then
+    PATH="$PREPEND:$PATH"
+fi
+export PATH
+
+# ---------------------------------------------------------------- python
+echo "==> Checking python3 (3.8 or newer)"
+PYBIN=$(command -v python3 2>/dev/null)
+PY_OK=0
+if [ -n "$PYBIN" ] && "$PYBIN" -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >/dev/null 2>&1; then
+    PY_OK=1
+fi
+if [ "$PY_OK" -ne 1 ]; then
+    if [ -n "$PYBIN" ]; then
+        echo "python3 at $PYBIN is too old or cannot run. Voice Changer needs Python 3.8 or newer."
+    else
+        echo "python3 was not found. Voice Changer needs Python 3.8 or newer."
+    fi
+    if command -v brew >/dev/null 2>&1; then
+        echo "Fix it with:"
+        echo "    brew install python"
+    else
+        echo "Fix it in this order:"
+        echo "    1. xcode-select --install"
+        echo "    2. install Homebrew from https://brew.sh"
+        echo "    3. brew install python"
+    fi
+    exit 1
+fi
+echo "python3: $PYBIN"
+
+# ---------------------------------------------------------------- busy probe
+echo "==> Checking that no other setup or voice changer is running"
+locked_run /usr/bin/true
+PROBE_RC=$?
+if [ "$PROBE_RC" -eq 75 ]; then
+    echo "the voice changer or another setup is running; close it first"
+    exit 4
+fi
+if [ "$PROBE_RC" -ge 128 ]; then
+    echo "cancelled (exit $PROBE_RC)"
+    exit "$PROBE_RC"
+fi
+if [ "$PROBE_RC" -ne 0 ]; then
+    echo "lock check failed (exit $PROBE_RC)"
+    exit 1
+fi
+
+# ---------------------------------------------------------------- uv
+echo "==> Checking uv"
+check_uv
+UV_RC=$?
+if [ "$UV_RC" -eq 2 ]; then
+    echo "uv at $UV_PATH does not run ('uv --version' failed). It may shadow a working uv:"
+    echo "fix or remove it, then run this script again."
+    exit 1
+fi
+if [ "$UV_RC" -ne 0 ]; then
+    if ! command -v brew >/dev/null 2>&1; then
+        echo "uv is not installed. Install Homebrew from https://brew.sh, then run:"
+        echo "    brew install uv"
+        exit 1
+    fi
+    CONSENT=0
+    REPLY=""
+    if [ "$ASSUME_YES" -eq 1 ]; then
+        CONSENT=1
+    elif [ -t 0 ] && [ -t 1 ]; then
+        printf '%s' 'Install uv with Homebrew now ("brew install uv")? [y/N] '
+        read -r REPLY
+        case "$REPLY" in
+            y|Y|yes|Yes|YES) CONSENT=1 ;;
+        esac
+    fi
+    if [ "$CONSENT" -ne 1 ]; then
+        echo "uv is not installed. Run this yourself, then run this script again:"
+        echo "    brew install uv"
+        exit 1
+    fi
+    echo "==> brew install uv"
+    if ! brew install uv; then
+        echo "brew install uv failed."
+        exit 1
+    fi
+    check_uv
+    UV_RC=$?
+    if [ "$UV_RC" -ne 0 ]; then
+        echo "uv is still not usable after brew install uv (path: ${UV_PATH:-none})."
+        exit 1
+    fi
+fi
+printf 'uv: %s (%s)\n' "$UV_PATH" "$UV_VER"
+
+# ---------------------------------------------------------------- stage 1: core setup
+echo "==> Core setup: easy/setup.sh (this can take a while)"
+locked_run "$BASH" easy/setup.sh
+RC=$?
+if [ "$RC" -eq 75 ]; then
+    echo "the voice changer or another setup is running; close it first"
+    exit 4
+fi
+if [ "$RC" -ge 128 ]; then
+    echo "cancelled (exit $RC)"
+    exit "$RC"
+fi
+if [ "$RC" -ne 0 ]; then
+    echo "easy/setup.sh failed (exit $RC). Check the logs in easy/logs/, fix the problem,"
+    echo "then run this script again."
+    exit 1
+fi
+
+# ---------------------------------------------------------------- stage 2: extra voices
+EXTRAS_STATE=none
+if [ "$EXTRA_VOICES" -eq 1 ]; then
+    echo "==> Optional extra voices (files only)"
+    locked_run /usr/bin/env VC_NO_PAUSE=1 "$BASH" easy/get_models_standalone.sh --no-install --extra-voices
+    RC=$?
+    if [ "$RC" -eq 75 ]; then
+        echo "the voice changer or another setup is running; close it first"
+        exit 4
+    fi
+    if [ "$RC" -ge 128 ]; then
+        echo "cancelled (exit $RC)"
+        exit "$RC"
+    fi
+    if [ "$RC" -ne 0 ]; then
+        EXTRAS_STATE=failed
+        echo "extra voices failed (exit $RC). The core setup is fine."
+    else
+        EXTRAS_STATE=ok
+    fi
+fi
+
+# ---------------------------------------------------------------- BlackHole hint
+HAL_DIR="${VC_HAL_DIR-/Library/Audio/Plug-Ins/HAL}"
+if [ ! -d "$HAL_DIR/BlackHole2ch.driver" ]; then
+    echo "WARNING: the BlackHole 2ch driver was not found in $HAL_DIR."
+    echo "  Install it with:  brew install --cask blackhole-2ch"
+    echo "  This asks for an admin password and may need a log out and log in."
+    echo "  (This check is only a hint: a driver on disk does not prove CoreAudio sees it.)"
+fi
+
+# ---------------------------------------------------------------- banner (always last)
+print_banner() {
+    REPO_Q=$(printf '%q' "$REPO")
+    PY_Q=$(printf '%q' "$PYBIN")
+    echo ""
+    echo "=============================================================="
+    echo "Voice Changer is ready"
+    echo "=============================================================="
+    echo "Start it from Terminal:"
+    printf '    cd %s\n' "$REPO_Q"
+    printf '    %s\n' "bash easy/VoiceChanger.command"
+    echo "  (or double-click easy/VoiceChanger.command in Finder)"
+    echo ""
+    echo "Alternatives:"
+    printf '    %s\n' "python3 easy/vc_easy.py run"
+    echo "  Use this line if python3 is not on the PATH of your shell:"
+    printf '    %s easy/vc_easy.py run\n' "$PY_Q"
+    echo ""
+    echo "Before you use it:"
+    echo "  - In other apps (Zoom, QuickTime, ...) choose the microphone \"BlackHole 2ch\"."
+    echo "  - Allow Terminal under System Settings > Privacy & Security > Microphone."
+    echo "  - After a FRESH BlackHole install, log out and log in again."
+    echo "  - easy/config.env is created on the first start. Edit it after that, then restart."
+    echo "  - For a local test without BlackHole, set OUT_NAME in easy/config.env to your headphones."
+    echo "  - Stop with Ctrl-C. Logs: easy/server.log and easy/logs/."
+    echo ""
+    echo "Re-running setup is a sequential re-check, not a guaranteed repair."
+    echo "To rebuild a damaged environment, run exactly:"
+    printf '    %s\n' "rm -rf easy/.venv easy/.setup_done && bash setup.sh"
+    if [ "$EXTRAS_STATE" = "ok" ]; then
+        echo ""
+        echo "Extra voices were downloaded. They are files only: the app does not load them yet."
+    fi
+    if [ "$EXTRAS_STATE" = "failed" ]; then
+        echo ""
+        echo "Extra voices FAILED. The core setup is fine. Retry with:"
+        printf '    %s\n' "bash easy/get_models_standalone.sh --no-install --extra-voices"
+    fi
+}
+print_banner
+
+if [ "$EXTRAS_STATE" = "failed" ]; then
+    exit 3
+fi
+exit 0
