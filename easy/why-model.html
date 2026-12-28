@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why does my voice changer need a model?</title>
+<style>
+  body{font-family:-apple-system,"Segoe UI",Arial,sans-serif;background:#fffbea;color:#222;margin:0;padding:24px;line-height:1.5}
+  .wrap{max-width:900px;margin:auto}
+  h1{font-size:30px;margin:0 0 4px}
+  h2{margin:36px 0 10px;font-size:24px}
+  .sub{color:#666;margin-bottom:20px}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:center}
+  .box{background:#fff;border:3px solid #333;border-radius:16px;padding:14px 16px;text-align:center;min-width:130px}
+  .box .big{font-size:42px;display:block}
+  .arrow{font-size:34px}
+  .you{background:#d7ecff}.brain{background:#ffe0e0}.out{background:#dcf7dc}.app{background:#eee}
+  .card{background:#fff;border:3px dashed #999;border-radius:16px;padding:14px 18px;margin:12px 0}
+  .bad{border-color:#d33}.good{border-color:#2a2}
+  .tag{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:14px}
+  .tag.bad{background:#ffd6d6;color:#a00;border:0}.tag.good{background:#d6f5d6;color:#060;border:0}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+  td,th{padding:9px 12px;border-bottom:1px solid #eee;text-align:left;vertical-align:top}
+  th{background:#333;color:#fff}
+  ul{margin:6px 0 0 18px;padding:0}
+  li{margin:5px 0}
+  .note{background:#fff3cd;border:2px solid #e0b000;border-radius:12px;padding:12px 16px;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1> Why does my voice changer need a "model"?</h1>
+<div class="sub">The simple version.</div>
+
+<h2>1. What the program does</h2>
+<div class="row">
+  <div class="box you"><span class="big"></span>You talk<br><small>your real voice</small></div>
+  <div class="arrow"></div>
+  <div class="box brain"><span class="big"></span>Voice changer<br><small>swaps your voice for another one</small></div>
+  <div class="arrow"></div>
+  <div class="box out"><span class="big"></span>BlackHole<br><small>a pretend microphone</small></div>
+  <div class="arrow"></div>
+  <div class="box app"><span class="big"></span>Zoom / Meet / Teams / AI<br><small>hears only the new voice</small></div>
+</div>
+
+<h2>2. Why it needs a model</h2>
+<div class="card">
+  <p><b>Think of a painter.</b> </p>
+  <p>The program is the <b>painter's hands</b>: it can move fast and paint. But it has <b>never seen</b> a picture of the new voice, so it doesn't know <i>what to paint</i>.</p>
+  <p>The <b>model files</b> are the <b>reference pictures</b> and the <b>paint colors</b>. Without them the painter just stands there.</p>
+</div>
+
+<div class="row" style="margin-top:10px">
+  <div class="box"><span class="big"></span>Program<br><small>can move audio around</small></div>
+  <div class="arrow">+</div>
+  <div class="box brain"><span class="big"></span>3 model files<br><small>know what the new voice sounds like</small></div>
+  <div class="arrow">=</div>
+  <div class="box out"><span class="big"></span>New voice<br><small>live, while you talk</small></div>
+</div>
+
+<h2>3. The 3 files, in kid words</h2>
+<table>
+  <tr><th>File</th><th>What it is</th><th>Like…</th></tr>
+  <tr><td><b>hubert_base.pt</b><br><small>~190 MB</small></td><td>Listens to <i>what</i> you said (the words and sounds), and ignores <i>who</i> said it.</td><td> An ear that understands words</td></tr>
+  <tr><td><b>rmvpe_20231006.onnx</b><br><small>~350 MB</small></td><td>Measures how high or low your voice goes (the tune).</td><td> A tuning fork</td></tr>
+  <tr><td><b>tsukuyomi_v2_…onnx</b><br><small>~50 MB</small></td><td>Knows how the new voice (Tsukuyomi-chan) sounds, and says your words in that voice.</td><td> A costume with a voice inside</td></tr>
+</table>
+
+<h2>4. Why we can't just "make up" the files</h2>
+<div class="row">
+  <div class="card bad" style="flex:1;min-width:250px">
+    <span class="tag bad"> Today</span>
+    <p>The company internet (proxy) blocks the place where the files live (Hugging Face's download server). Program is ready, files are missing.</p>
+  </div>
+  <div class="card good" style="flex:1;min-width:250px">
+    <span class="tag good"> Fix</span>
+    <p>Download the 3 files + 1 picture at home (or any open network), put them in the folder <code>easy/drop-in/</code>, start again. The program checks they are the exact right files before using them (safety check).</p>
+  </div>
+</div>
+
+<h2>5. What the voice changer gives you (features)</h2>
+<table>
+  <tr><th>Feature</th><th>What it means for you</th></tr>
+  <tr><td> <b>Live voice change</b></td><td>Your voice is changed while you talk. Tiny delay, no recording first.</td></tr>
+  <tr><td> <b>Works in any app</b></td><td>Pick <b>"BlackHole 2ch"</b> as the microphone in Zoom, Teams, Meet, QuickTime, AI voice tools, anything. They only ever hear the new voice.</td></tr>
+  <tr><td> <b>Not played on your speakers</b></td><td>The new voice goes only to the pretend microphone, not out loud in your room.</td></tr>
+  <tr><td> <b>One double-click</b></td><td><code>VoiceChanger.command</code> installs everything the first time and starts it. Later starts are fast.</td></tr>
+  <tr><td> <b>Simple settings file</b></td><td><code>easy/config.env</code>: pitch up/down, delay vs. smoothness, which mic, which output.</td></tr>
+  <tr><td> <b>Smart audio buffer</b></td><td>If your Mac stutters, it raises the buffer by itself so sound stays smooth.</td></tr>
+  <tr><td> <b>"It works" check</b></td><td>Prints <i>VERIFIED: converted voice is reaching…</i> when audio is truly flowing, and warns if your mic is silent or blocked.</td></tr>
+  <tr><td> <b>Private by design</b></td><td>Runs fully on your Mac. Audio never leaves your computer. Server only listens on your own machine (127.0.0.1).</td></tr>
+  <tr><td> <b>Locked down</b></td><td>Model files are checked with fixed fingerprints (SHA-256), downloads only from approved Hugging Face hosts, and the one-click mode can't load or swap other models.</td></tr>
+  <tr><td> <b>Friendly errors</b></td><td>Clear messages for: missing files, port busy, already running, BlackHole missing (offers to install it), blocked microphone.</td></tr>
+  <tr><td> <b>Logs</b></td><td><code>easy/server.log</code> shows what happened if something goes wrong.</td></tr>
+</table>
+
+<div class="note">
+  <b>Be aware of these limits (honest part):</b>
+  <ul>
+    <li><b>One voice only</b> for now (Tsukuyomi-chan, an anime-style voice). Your own words and timing stay yours.</li>
+    <li><b>Only apps where you choose "BlackHole 2ch"</b> are covered. An app set to "MacBook Microphone" still hears the real you.</li>
+    <li><b>Hides your voice, not you.</b> Changing the voice makes it hard for voice-ID / voiceprint tools to match you, but it is not a 100% guarantee. Your words, speaking style, and background sounds can still give clues. Don't use it to trick banks or phone-based voice login, and don't pretend to be a real person.</li>
+    <li><b>Apple Silicon Mac only.</b> Needs about 2 GB the first time.</li>
+    <li><b>Not tested with the real model yet</b> (files blocked by the proxy). Everything around it is tested.</li>
+  </ul>
+</div>
+
+</div>
+</body>
+</html>

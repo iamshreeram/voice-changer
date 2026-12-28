@@ -75,3 +75,16 @@ beatrice_internal_api.cp310-win_amd64.pyd
 108_average_110b_10.bin
 
 server/model_dir_static/Beatrice-JVS
+
+# easy/ (one-click voice changer): local venv, downloads, logs, runtime state
+easy/.venv/
+easy/data/
+easy/logs/
+easy/drop-in/
+easy/.lock
+easy/.setup_done
+easy/server.log
+easy/__pycache__/
+
+# local launcher config (generated)
+easy/config.env
