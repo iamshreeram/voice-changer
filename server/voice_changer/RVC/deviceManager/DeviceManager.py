@@ -1,5 +1,6 @@
 import torch
 import onnxruntime
+import os
 
 
 class DeviceManager(object):
@@ -14,9 +15,11 @@ class DeviceManager(object):
 
     def __init__(self):
         self.gpu_num = torch.cuda.device_count()
+        # VC_FORCE_CPU=1 (set by easy/vc_easy.py) keeps RVC torch models off MPS: hubert needs ops MPS lacks.
         self.mps_enabled: bool = (
             getattr(torch.backends, "mps", None) is not None
             and torch.backends.mps.is_available()
+            and os.environ.get("VC_FORCE_CPU") != "1"
         )
 
     def getDevice(self, id: int):

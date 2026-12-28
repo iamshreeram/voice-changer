@@ -45,6 +45,7 @@ class MMVC_Rest:
         voiceChangerParams: VoiceChangerParams,
         allowedOrigins: Optional[Sequence[str]] = None,
         port: Optional[int] = None,
+        headless: bool = False,  # set only by the --headless CLI path; never read from the environment
     ):
         if cls._instance is None:
             logger.info("[Voice Changer] MMVC_Rest initializing...")
@@ -56,29 +57,31 @@ class MMVC_Rest:
                 port=port
             )
 
-            app_fastapi.mount(
-                "/front",
-                StaticFiles(directory=f"{getFrontendPath()}", html=True),
-                name="static",
-            )
+            if not headless:  # the UI needs ../client/demo/dist; headless serves the API only
+                app_fastapi.mount(
+                    "/front",
+                    StaticFiles(directory=f"{getFrontendPath()}", html=True),
+                    name="static",
+                )
 
-            app_fastapi.mount(
-                "/trainer",
-                StaticFiles(directory=f"{getFrontendPath()}", html=True),
-                name="static",
-            )
+                app_fastapi.mount(
+                    "/trainer",
+                    StaticFiles(directory=f"{getFrontendPath()}", html=True),
+                    name="static",
+                )
 
-            app_fastapi.mount(
-                "/recorder",
-                StaticFiles(directory=f"{getFrontendPath()}", html=True),
-                name="static",
-            )
+                app_fastapi.mount(
+                    "/recorder",
+                    StaticFiles(directory=f"{getFrontendPath()}", html=True),
+                    name="static",
+                )
             app_fastapi.mount("/tmp", StaticFiles(directory=f"{TMP_DIR}"), name="static")
             app_fastapi.mount("/upload_dir", StaticFiles(directory=f"{UPLOAD_DIR}"), name="static")
-            try:
-                app_fastapi.mount("/model_dir_static", StaticFiles(directory=f"{MODEL_DIR_STATIC}"), name="static")
-            except Exception as e:
-                print("Locating model_dir_static failed", e)
+            if not headless:
+                try:
+                    app_fastapi.mount("/model_dir_static", StaticFiles(directory=f"{MODEL_DIR_STATIC}"), name="static")
+                except Exception as e:
+                    print("Locating model_dir_static failed", e)
 
             if sys.platform.startswith("darwin") and hasattr(sys, "_MEIPASS"):  # only inside a PyInstaller bundle
                 p1 = os.path.dirname(sys._MEIPASS)
@@ -92,6 +95,8 @@ class MMVC_Rest:
                     name="static",
                 )
             else:
+                if headless:  # StaticFiles needs the directory to exist; the headless cwd may be fresh
+                    os.makedirs(voiceChangerParams.model_dir, exist_ok=True)
                 app_fastapi.mount(
                     f"/{voiceChangerParams.model_dir}",
                     StaticFiles(directory=voiceChangerParams.model_dir),
@@ -102,7 +107,7 @@ class MMVC_Rest:
             app_fastapi.include_router(restHello.router)
             restVoiceChanger = MMVC_Rest_VoiceChanger(voiceChangerManager)
             app_fastapi.include_router(restVoiceChanger.router)
-            fileUploader = MMVC_Rest_Fileuploader(voiceChangerManager)
+            fileUploader = MMVC_Rest_Fileuploader(voiceChangerManager, headless=headless)
             app_fastapi.include_router(fileUploader.router)
 
             cls._instance = app_fastapi

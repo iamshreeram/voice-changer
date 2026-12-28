@@ -4,7 +4,7 @@ from typing import Union
 from fastapi import APIRouter
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from fastapi import UploadFile, File, Form
+from fastapi import UploadFile, File, Form, HTTPException
 
 from restapi.mods.FileUploader import upload_file, concat_file_chunks
 from voice_changer.VoiceChangerManager import VoiceChangerManager
@@ -18,20 +18,23 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 
 
 class MMVC_Rest_Fileuploader:
-    def __init__(self, voiceChangerManager: VoiceChangerManager):
+    def __init__(self, voiceChangerManager: VoiceChangerManager, headless: bool = False):
         self.voiceChangerManager = voiceChangerManager
+        self.headless = headless  # set only by the --headless CLI path (MMVC_Rest.get_instance)
         self.router = APIRouter()
         self.router.add_api_route("/info", self.get_info, methods=["GET"])
         self.router.add_api_route("/performance", self.get_performance, methods=["GET"])
-        self.router.add_api_route("/upload_file", self.post_upload_file, methods=["POST"])
-        self.router.add_api_route("/concat_uploaded_file", self.post_concat_uploaded_file, methods=["POST"])
-        self.router.add_api_route("/update_settings", self.post_update_settings, methods=["POST"])
-        self.router.add_api_route("/load_model", self.post_load_model, methods=["POST"])
-        self.router.add_api_route("/onnx", self.get_onnx, methods=["GET"])
-        self.router.add_api_route("/merge_model", self.post_merge_models, methods=["POST"])
-        self.router.add_api_route("/update_model_default", self.post_update_model_default, methods=["POST"])
-        self.router.add_api_route("/update_model_info", self.post_update_model_info, methods=["POST"])
-        self.router.add_api_route("/upload_model_assets", self.post_upload_model_assets, methods=["POST"])
+        if not headless:  # headless: upload, load, export and metadata routes are not registered (404)
+            self.router.add_api_route("/upload_file", self.post_upload_file, methods=["POST"])
+            self.router.add_api_route("/concat_uploaded_file", self.post_concat_uploaded_file, methods=["POST"])
+        self.router.add_api_route("/update_settings", self.post_update_settings, methods=["POST"])  # headless: slot 0 only
+        if not headless:
+            self.router.add_api_route("/load_model", self.post_load_model, methods=["POST"])
+            self.router.add_api_route("/onnx", self.get_onnx, methods=["GET"])
+            self.router.add_api_route("/merge_model", self.post_merge_models, methods=["POST"])
+            self.router.add_api_route("/update_model_default", self.post_update_model_default, methods=["POST"])
+            self.router.add_api_route("/update_model_info", self.post_update_model_info, methods=["POST"])
+            self.router.add_api_route("/upload_model_assets", self.post_upload_model_assets, methods=["POST"])
 
     def post_upload_file(self, file: UploadFile = File(...), filename: str = Form(...)):
         try:
@@ -66,6 +69,11 @@ class MMVC_Rest_Fileuploader:
             print("[Voice Changer] get_performance ex:", e)
 
     def post_update_settings(self, key: str = Form(...), val: Union[int, str, float] = Form(...)):
+        if self.headless:
+            # One-click allowlist (easy/vc_easy.py keys only, slot 0, pinned pitch extractor). Refused before any state changes.
+            reason = self.voiceChangerManager.headlessRefusal(key, val)
+            if reason is not None:
+                raise HTTPException(status_code=400, detail=f"{key} is not allowed in the one-click mode: {reason}")
         try:
             print("[Voice Changer] update configuration:", key, val)
             info = self.voiceChangerManager.update_settings(key, val)

@@ -26,6 +26,31 @@ import re
 
 logger = VoiceChangaerLogger.get_instance().getLogger()
 
+# Headless mode (--headless only) loads just this approved sample in slot 0 (provisioned and SHA-256 pinned by easy/provision.py).
+HEADLESS_MODEL_FILES = frozenset({"tsukuyomi_v2_40k_e100_simple.onnx"})
+HEADLESS_MODEL_TYPE = "onnxRVC"
+# Both ONNX loaders run the same pinned file; the generator picks Nono when the ONNX has no pitch input.
+HEADLESS_MODEL_TYPES = ("onnxRVC", "onnxRVCNono")
+# One-click allowlist: the only /update_settings keys headless accepts. These are exactly the keys easy/vc_easy.py posts
+# (apply_settings, serverAudioStated start/stop) and reads back. Any other key is refused with HTTP 400.
+HEADLESS_SETTING_KEYS = frozenset(
+    {
+        "modelSlotIndex",
+        "gpu",
+        "f0Detector",
+        "tran",
+        "serverReadChunkSize",
+        "serverAudioSampleRate",
+        "inputSampleRate",
+        "outputSampleRate",
+        "serverInputDeviceId",
+        "serverOutputDeviceId",
+        "serverAudioStated",
+    }
+)
+# Headless pins the pitch extractor to the approved ONNX RMVPE; every other f0Detector loads an unpinned file.
+HEADLESS_F0_DETECTOR = "rmvpe_onnx"
+
 
 @dataclass()
 class GPUInfo:
@@ -82,6 +107,8 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         self.gpus: list[GPUInfo] = self._get_gpuInfos()
 
         self.serverDevice = ServerDevice(self)
+        self.headless: bool = self.serverDevice.headless  # the --headless CLI switch, read once from ServerDevice
+        self.headlessError: str | None = None  # why slot 0 is not loaded in headless mode (reported in /info)
 
         thread = threading.Thread(target=self.serverDevice.start, args=())
         thread.start()
@@ -90,13 +117,57 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         self.stored_setting: dict[str, str | int | float] = {}
         if os.path.exists(STORED_SETTING_FILE):
             self.stored_setting = json.load(open(STORED_SETTING_FILE, "r", encoding="utf-8"))
-        if "modelSlotIndex" in self.stored_setting:
+        if self.headless:
+            self._startHeadlessSlot()
+        elif "modelSlotIndex" in self.stored_setting:
             self.update_settings("modelSlotIndex", self.stored_setting["modelSlotIndex"])
         if "gpu" not in self.stored_setting:
             self.update_settings("gpu", 0)
         # for key, val in self.stored_setting.items():
         #     self.update_settings(key, val)
         logger.info("[Voice Changer] VoiceChangerManager initializing... done.")
+
+    def _startHeadlessSlot(self):
+        # Headless never restores the GUI's persisted slot: it starts on slot 0 before any loader can run.
+        persisted = self.stored_setting.get("modelSlotIndex")
+        if persisted is not None and str(persisted) != "0":
+            logger.info(f"[Voice Changer] headless: ignoring persisted model slot {persisted}, starting on slot 0")
+        self.update_settings("modelSlotIndex", 0)
+
+    def _headlessSlotError(self, val) -> str | None:
+        if str(val) != "0":
+            return f"headless mode serves model slot 0 only (requested {val})"
+        slotInfo = self.modelSlotManager.get_slot_info(0)
+        modelFile = getattr(slotInfo, "modelFile", "")
+        if not modelFile:
+            return "slot 0 has no model; run easy/setup.sh"
+        if modelFile not in HEADLESS_MODEL_FILES:
+            return f"slot 0 model {modelFile!r} is not the approved sample; not loaded"
+        modelType = getattr(slotInfo, "modelType", None)
+        if getattr(slotInfo, "voiceChangerType", None) != "RVC" or modelType not in HEADLESS_MODEL_TYPES:
+            return f"slot 0 loader {modelType!r} is not an approved ONNX loader {HEADLESS_MODEL_TYPES!r}; not loaded"
+        return None
+
+    def headlessRefusal(self, key: str, val) -> str | None:
+        """Headless /update_settings allowlist: None when the request may be applied, else the reason it is refused."""
+        if key not in HEADLESS_SETTING_KEYS:
+            return f"{key!r} is not a one-click setting"
+        return self._headlessPinnedRefusal(key, val)
+
+    def _forceHeadlessNoRecording(self):
+        # F2: headless never records (the recorder would write under the served /tmp path), whatever a saved setting says.
+        if not self.headless:
+            return
+        recordSettings = getattr(getattr(self, "voiceChanger", None), "settings", None)
+        if recordSettings is not None:
+            recordSettings.recordIO = 0
+
+    def _headlessPinnedRefusal(self, key: str, val) -> str | None:
+        if key == "modelSlotIndex" and str(val) != "0":
+            return "only model slot 0 is served"
+        if key == "f0Detector" and str(val) != HEADLESS_F0_DETECTOR:
+            return f"only the pitch extractor {HEADLESS_F0_DETECTOR!r} is served"
+        return None
 
     def store_setting(self, key: str, val: str | int | float):
         saveItemForServerDevice = ["enableServerAudio", "serverAudioSampleRate", "serverInputDeviceId", "serverOutputDeviceId", "serverMonitorDeviceId", "serverReadChunkSize", "serverInputAudioGain", "serverOutputAudioGain"]
@@ -223,6 +294,8 @@ class VoiceChangerManager(ServerDeviceCallbacks):
         data["voiceChangerParams"] = self.params
 
         data["status"] = "OK"
+        if self.headless:
+            data["lastError"] = self.headlessError  # why slot 0 is not loaded (None when it is)
 
         info = self.serverDevice.get_info()
         data.update(info)
@@ -241,6 +314,11 @@ class VoiceChangerManager(ServerDeviceCallbacks):
             return {"status": "ERROR", "msg": "no model loaded"}
 
     def generateVoiceChanger(self, val: int | StaticSlot):
+        if self.headless:
+            self.headlessError = self._headlessSlotError(val)
+            if self.headlessError is not None:
+                logger.warning(f"[Voice Changer] headless: {self.headlessError}")
+                return
         slotInfo = self.modelSlotManager.get_slot_info(val)
         if slotInfo is None:
             logger.info(f"[Voice Changer] model slot is not found {val}")
@@ -256,6 +334,8 @@ class VoiceChangerManager(ServerDeviceCallbacks):
             from voice_changer.RVC.RVCr2 import RVCr2
 
             self.voiceChangerModel = RVCr2(self.params, slotInfo)
+            if self.headless:
+                self.voiceChangerModel.pinF0Detector(HEADLESS_F0_DETECTOR)  # before any pipeline (and its pitch loader) exists
             self.voiceChanger = VoiceChangerV2(self.params)
             self.voiceChanger.setModel(self.voiceChangerModel)
 
@@ -329,7 +409,13 @@ class VoiceChangerManager(ServerDeviceCallbacks):
             return
 
     def update_settings(self, key: str, val: str | int | float | bool):
-        self.store_setting(key, val)
+        if self.headless:
+            reason = self.headlessRefusal(key, val)  # F2: the same allowlist for HTTP, saved settings and replays
+            if reason is not None:  # refused before anything is stored or changed (also for restored settings)
+                logger.warning(f"[Voice Changer] headless: {key}={val!r} refused, {reason}")
+                return self.get_info()
+        if not (self.headless and key == "modelSlotIndex"):
+            self.store_setting(key, val)  # headless never rewrites the GUI's saved model slot
 
         if key in self.settings.boolData:
             if val == "true":
@@ -355,6 +441,7 @@ class VoiceChangerManager(ServerDeviceCallbacks):
 
             setattr(self.settings, key, newVal)
 
+        self._forceHeadlessNoRecording()
         self.serverDevice.update_settings(key, val)
         if self.voiceChanger is not None:
             self.voiceChanger.update_settings(key, val)

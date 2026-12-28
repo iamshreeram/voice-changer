@@ -3,7 +3,7 @@ from dataclasses import dataclass, asdict
 import numpy as np
 from const import SERVER_DEVICE_SAMPLE_RATES
 
-from queue import Queue
+from queue import Queue, Empty
 from mods.log_control import VoiceChangaerLogger
 
 from voice_changer.Local.AudioDeviceList import checkSamplingRate, list_audio_device
@@ -91,6 +91,16 @@ class ServerDeviceCallbacks(Protocol):
         ...
 
 
+# Headless mode is switched on ONLY by the --headless CLI path (MMVCServerSIO.runHeadless -> enableHeadless()).
+# It is never read from the environment, so an inherited VC_HEADLESS cannot change the GUI callbacks or /info.
+_HEADLESS = False
+
+
+def enableHeadless():
+    global _HEADLESS
+    _HEADLESS = True
+
+
 class ServerDevice:
     def __init__(self, serverDeviceCallbacks: ServerDeviceCallbacks):
         self.settings = ServerDeviceSettings()
@@ -102,6 +112,9 @@ class ServerDevice:
         self.outQueue = Queue()
         self.monQueue = Queue()
         self.performance = []
+        self.headless = _HEADLESS  # headless: output callbacks never block
+        self.statsEnabled = self.headless  # serverAudioStats and its RMS work exist only in headless mode
+        self.serverAudioStats = self._newAudioStats()
 
         # For checking setting changes
         self.currentServerInputDeviceId = -1
@@ -142,10 +155,37 @@ class ServerDevice:
         with Timer2("all_inference_time", False) as t:
             out_wav, times = self._processData(indata)
         all_inference_time = t.secs
+        if self.statsEnabled:
+            self._recordInputStats(indata, all_inference_time)
         self.performance = [all_inference_time] + times
         self.serverDeviceCallbacks.emitTo(self.performance)
         self.performance = [round(x * 1000) for x in self.performance]
         return out_wav
+
+    @staticmethod
+    def _newAudioStats():
+        return {
+            "streamsOpen": False,
+            "inFrames": 0,
+            "outFrames": 0,
+            "inRms": 0.0,  # RMS of the last input block (raw mic, -1..1)
+            "outRms": 0.0,  # RMS of the last block actually written to the output stream
+            "underruns": 0,
+            "lateBlocks": 0,  # callback took longer than the block duration
+            "lastError": None,
+        }
+
+    def _recordInputStats(self, indata: np.ndarray, elapsed: float):
+        frames = indata.shape[0]
+        self.serverAudioStats["inFrames"] += frames
+        self.serverAudioStats["inRms"] = float(np.sqrt(np.mean(np.square(indata, dtype=np.float64))))
+        sampleRate = self.settings.serverInputAudioSampleRate
+        if sampleRate > 0 and elapsed > frames / sampleRate:
+            self.serverAudioStats["lateBlocks"] += 1
+
+    def _recordOutputStats(self, outdata: np.ndarray):
+        self.serverAudioStats["outFrames"] += outdata.shape[0]
+        self.serverAudioStats["outRms"] = float(np.sqrt(np.mean(np.square(outdata, dtype=np.float64))))
 
     def audio_callback_outQueue(self, indata: np.ndarray, outdata: np.ndarray, frames, times, status):
         try:
@@ -179,12 +219,25 @@ class ServerDevice:
 
     def audioOutput_callback(self, outdata: np.ndarray, frames, times, status):
         try:
-            out_wav = self.outQueue.get()
+            if self.headless:
+                # Never block the PortAudio thread: an empty queue is silence plus an immediate underrun
+                try:
+                    out_wav = self.outQueue.get_nowait()
+                except Empty:
+                    self.serverAudioStats["underruns"] += 1
+                    outdata[:] = 0
+                    if self.statsEnabled:
+                        self._recordOutputStats(outdata)
+                    return
+            else:
+                out_wav = self.outQueue.get()
             while self.outQueue.qsize() > 0:
                 self.outQueue.get()
             outputChannels = outdata.shape[1]
             outdata[:] = np.repeat(out_wav, outputChannels).reshape(-1, outputChannels) / 32768.0
             outdata[:] = outdata * self.settings.serverOutputAudioGain
+            if self.statsEnabled:
+                self._recordOutputStats(outdata)
         except Exception as e:
             print("[Voice Changer][ServerDevice][audioOutput_callback]  ex:", e)
             # import traceback
@@ -192,7 +245,14 @@ class ServerDevice:
 
     def audioMonitor_callback(self, outdata: np.ndarray, frames, times, status):
         try:
-            mon_wav = self.monQueue.get()
+            if self.headless:
+                try:
+                    mon_wav = self.monQueue.get_nowait()
+                except Empty:
+                    outdata[:] = 0
+                    return
+            else:
+                mon_wav = self.monQueue.get()
             while self.monQueue.qsize() > 0:
                 self.monQueue.get()
             outputChannels = outdata.shape[1]
@@ -234,6 +294,7 @@ class ServerDevice:
     def runNoMonitorSeparate(self, block_frame: int, inputMaxChannel: int, outputMaxChannel: int, inputExtraSetting, outputExtraSetting):
         with sd.InputStream(callback=self.audioInput_callback_outQueue, dtype="float32", device=self.settings.serverInputDeviceId, blocksize=block_frame, samplerate=self.settings.serverInputAudioSampleRate, channels=inputMaxChannel, extra_settings=inputExtraSetting):
             with sd.OutputStream(callback=self.audioOutput_callback, dtype="float32", device=self.settings.serverOutputDeviceId, blocksize=block_frame, samplerate=self.settings.serverOutputAudioSampleRate, channels=outputMaxChannel, extra_settings=outputExtraSetting):
+                self.serverAudioStats["streamsOpen"] = True  # the streams of this mode are all open
                 while True:
                     changed = self.checkSettingChanged()
                     if changed:
@@ -248,6 +309,7 @@ class ServerDevice:
     def runWithMonitorStandard(self, block_frame: int, inputMaxChannel: int, outputMaxChannel: int, monitorMaxChannel: int, inputExtraSetting, outputExtraSetting, monitorExtraSetting):
         with sd.Stream(callback=self.audio_callback_outQueue, dtype="float32", device=(self.settings.serverInputDeviceId, self.settings.serverMonitorDeviceId), blocksize=block_frame, samplerate=self.settings.serverInputAudioSampleRate, channels=(inputMaxChannel, monitorMaxChannel), extra_settings=[inputExtraSetting, monitorExtraSetting]):
             with sd.OutputStream(callback=self.audioOutput_callback, dtype="float32", device=self.settings.serverOutputDeviceId, blocksize=block_frame, samplerate=self.settings.serverOutputAudioSampleRate, channels=outputMaxChannel, extra_settings=outputExtraSetting):
+                self.serverAudioStats["streamsOpen"] = True  # the streams of this mode are all open
                 while True:
                     changed = self.checkSettingChanged()
                     if changed:
@@ -263,6 +325,7 @@ class ServerDevice:
         with sd.InputStream(callback=self.audioInput_callback_outQueue_monQueue, dtype="float32", device=self.settings.serverInputDeviceId, blocksize=block_frame, samplerate=self.settings.serverInputAudioSampleRate, channels=inputMaxChannel, extra_settings=inputExtraSetting):
             with sd.OutputStream(callback=self.audioOutput_callback, dtype="float32", device=self.settings.serverOutputDeviceId, blocksize=block_frame, samplerate=self.settings.serverOutputAudioSampleRate, channels=outputMaxChannel, extra_settings=outputExtraSetting):
                 with sd.OutputStream(callback=self.audioMonitor_callback, dtype="float32", device=self.settings.serverMonitorDeviceId, blocksize=block_frame, samplerate=self.settings.serverMonitorAudioSampleRate, channels=monitorMaxChannel, extra_settings=monitorExtraSetting):
+                    self.serverAudioStats["streamsOpen"] = True  # the streams of this mode are all open
                     while True:
                         changed = self.checkSettingChanged()
                         if changed:
@@ -287,6 +350,7 @@ class ServerDevice:
             else:
                 sd._terminate()
                 sd._initialize()
+                self.serverAudioStats = self._newAudioStats()
 
                 # Curret Device ID
                 self.currentServerInputDeviceId = self.settings.serverInputDeviceId
@@ -418,10 +482,13 @@ class ServerDevice:
 
                 except Exception as e:
                     print("[Voice Changer] processing, ex:", e)
+                    self.serverAudioStats["lastError"] = f"{type(e).__name__}: {e}"
                     import traceback
 
                     traceback.print_exc()
                     time.sleep(2)
+                finally:
+                    self.serverAudioStats["streamsOpen"] = False
 
     ###########################################
     # Info Section
@@ -437,6 +504,8 @@ class ServerDevice:
 
         data["serverAudioInputDevices"] = self.serverAudioInputDevices
         data["serverAudioOutputDevices"] = self.serverAudioOutputDevices
+        if self.statsEnabled:
+            data["serverAudioStats"] = dict(self.serverAudioStats)
         return data
 
     def update_settings(self, key: str, val: str | int | float):

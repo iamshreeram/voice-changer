@@ -43,6 +43,7 @@ class RVCr2(VoiceChangerModel):
         EmbedderManager.initialize(params)
         PitchExtractorManager.initialize(params)
         self.settings = RVCSettings()
+        self.pinnedF0Detector: str | None = None  # headless only: the single pitch extractor this model may use
         self.params = params
         # self.pitchExtractor = PitchExtractorManager.getPitchExtractor(self.settings.f0Detector, self.settings.gpu)
 
@@ -54,6 +55,11 @@ class RVCr2(VoiceChangerModel):
         self.prevVol = 0.0
         self.slotInfo = slotInfo
         # self.initialize()
+
+    def pinF0Detector(self, f0Detector: str):
+        """Headless: allow only this pitch extractor. Called before initialize(), so no other pitch loader can run."""
+        self.pinnedF0Detector = f0Detector
+        self.settings.f0Detector = f0Detector
 
     def initialize(self):
         logger.info("[Voice Changer][RVCr2] Initializing... ")
@@ -86,6 +92,9 @@ class RVCr2(VoiceChangerModel):
         elif key in self.settings.floatData:
             setattr(self.settings, key, float(val))
         elif key in self.settings.strData:
+            if key == "f0Detector" and self.pinnedF0Detector is not None and str(val) != self.pinnedF0Detector:
+                logger.warning(f"[Voice Changer][RVC] f0Detector {val!r} refused, pinned to {self.pinnedF0Detector!r}")
+                return False
             setattr(self.settings, key, str(val))
             if key == "f0Detector" and self.pipeline is not None:
                 pitchExtractor = PitchExtractorManager.getPitchExtractor(self.settings.f0Detector, self.settings.gpu)
