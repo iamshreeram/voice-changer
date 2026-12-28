@@ -1187,11 +1187,13 @@ class T40_WrapperKilledBeforeGo(PausedStartBase):
 
 
 # ============================================================================================ rev 6 (T41-T42)
-# sleep shim for T41. The only sleep that setup.sh runs before GO is the READY poll in locked_run, so the first call
-# blocks the wrapper there while the lock helper is already running. Later calls exec the real /bin/sleep.
+# sleep shim for T41. The wrapper's READY poll runs once for the early busy probe (locked_run /usr/bin/true) and once
+# for the core stage (locked_run easy/setup.sh). Every poll passes through to /bin/sleep, except the first one that runs
+# while a lock helper of this wrapper, whose argv has easy/setup.sh (the core stage), exists. The probe helper has
+# already exited by then, because the wrapper waits for it. That poll blocks until $VC_TEST_RELEASE_SLEEP exists.
 SLEEP_SHIM = (
     "#!/bin/sh\n"
-    "if [ ! -e \"$VC_TEST_SLEEP_STARTED\" ]; then\n"
+    "if [ ! -e \"$VC_TEST_SLEEP_STARTED\" ] && /bin/ps -axww -o ppid=,args= | /usr/bin/grep -q \"^ *$PPID .*easy/setup.sh\"; then\n"
     "    echo $$ > \"$VC_TEST_SLEEP_STARTED\"\n"
     "    i=0\n"
     "    while [ ! -e \"$VC_TEST_RELEASE_SLEEP\" ] && [ \"$i\" -lt 400 ]; do\n"
@@ -1241,10 +1243,10 @@ def kill_pid(pid, sig=signal.SIGKILL):
 
 
 def find_lock_helper(wrapper_pid, lock_path):
-    """(helper_pid, ready_path, go_path) of the lock helper that the wrapper started, read from the helper's argv.
+    """(helper_pid, ready_path, go_path, argv_text) of the lock helper that the wrapper started, read from its argv.
 
     locked_run starts the helper as: python3 -c CODE LOCK READY GO WRAPPER_PID CMD... so the two marker paths
-    follow the lock path. Returns None if no such child of the wrapper exists.
+    follow the lock path, and CMD (the stage command) is in argv_text. Returns None if no such child exists.
     """
     pattern = re.compile(re.escape(lock_path) + (r" (\S+) (\S+) %d(?!\d)" % wrapper_pid))
     for pid in children_of(wrapper_pid):
@@ -1252,7 +1254,7 @@ def find_lock_helper(wrapper_pid, lock_path):
                               capture_output=True, text=True).stdout
         match = pattern.search(args)
         if match:
-            return pid, match.group(1), match.group(2)
+            return pid, match.group(1), match.group(2), args
     return None
 
 
@@ -1304,7 +1306,10 @@ class T41_WrapperKilledBetweenReadyAndGo(StageCancelBase):
             self.assertLess(time.time(), end, "helper never reached READY while the wrapper was blocked\n"
                             + read(run.out_path)[-600:])
             time.sleep(0.02)
-        helper_pid, ready, go = helper
+        helper_pid, ready, go, argv = helper
+        self.assertIn("easy/setup.sh", argv, "the located helper is not the core stage helper:\n" + argv)
+        self.assertNotIn("/usr/bin/true", argv, "the located helper is the busy probe, not the core stage")
+        self.assertTrue(os.path.exists(ready), "READY must exist before the kill")
         self.assertFalse(os.path.exists(go), "GO exists before the wrapper was killed")
         self.assertFalse(os.path.exists(marks["stage_ran"]), "the stage ran before the wrapper was killed")
         self.assertFalse(lock_free(self.f.lock), "lock helper must hold the lock before the kill")
@@ -1346,16 +1351,21 @@ class T42_HelperRemovesHandshakeAfterGo(StageCancelBase):
             time.sleep(0.05)
         helper = find_lock_helper(run.proc.pid, self.f.lock)
         self.assertIsNotNone(helper, "lock helper not found in the process table while the stage runs")
-        helper_pid, ready, go = helper
+        helper_pid, ready, go, _argv = helper
         found.update(helper=helper_pid, ready=ready)
         handshake = os.path.dirname(ready)
-        # GO was consumed (the stage is running). The helper should drop READY and GO; allow it up to 5 s.
+        # GO was consumed (the stage is running). The helper should drop READY, GO and the folder; allow it up to 5 s.
         end = time.time() + 5
-        while (os.path.exists(ready) or os.path.exists(go)) and time.time() < end:
+        while (os.path.exists(ready) or os.path.exists(go) or os.path.isdir(handshake)) and time.time() < end:
             time.sleep(0.05)
-        listing = sorted(os.listdir(handshake)) if os.path.isdir(handshake) else "missing"
+        try:
+            listing = sorted(os.listdir(handshake))
+        except OSError:
+            listing = "missing"
         self.assertFalse(os.path.exists(ready), "READY still present while the stage runs; ls: %s" % listing)
         self.assertFalse(os.path.exists(go), "GO still present after it was consumed; ls: %s" % listing)
+        self.assertFalse(os.path.isdir(handshake), "handshake directory still exists while the stage runs; ls: %s"
+                         % listing)
         open(marks["release"], "w").close()
         rc = run.proc.wait(timeout=25)
         out = read(run.out_path)
