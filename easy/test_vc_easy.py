@@ -1,4 +1,4 @@
-"""Authoritative spec for easy/vc_easy.py pure functions (DESIGN.md Revision 4).
+"""Authoritative spec for easy/vc_easy.py pure functions.
 
 Run (stdlib only, no hardware):  python3 -m unittest discover -s easy -p "test_vc_easy.py" -v
 """

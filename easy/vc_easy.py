@@ -135,7 +135,7 @@ def _parse_value(raw):
         end = value.find(value[0], 1)
         if end != -1:
             return value[1:end]
-    value = re.split(r"\s#", value, 1)[0]
+    value = re.split(r"\s#", value, maxsplit=1)[0]
     if value.startswith("#"):
         value = ""
     return value.strip()
