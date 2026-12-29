@@ -1,5 +1,5 @@
-// (★1) chunk sizeは 128サンプル, 256byte(int16)と定義。
-// (★2) 256byte(最低バッファサイズ256から間引いた個数x2byte)をchunkとして管理。
+// (★1) chunk size is defined as 128 samples, 256 bytes (int16).
+// (★2) Managed as 256-byte chunks (the number of samples thinned from the minimum buffer size of 256, x 2 bytes).
 // 24000sample -> 1sec, 128sample(1chunk) -> 5.333msec
 // 187.5chunk -> 1sec
 
@@ -23,7 +23,7 @@ export const StaticModel = {
 export type StaticModel = (typeof StaticModel)[keyof typeof StaticModel];
 
 ///////////////////////
-// サーバセッティング
+// Server settings
 ///////////////////////
 export const InputSampleRate = {
     "48000": 48000,
@@ -328,7 +328,7 @@ type ServerAudioDevice = {
 };
 
 export type ServerInfo = VoiceChangerServerSetting & {
-    // コンフィグ対象外 (getInfoで取得のみ可能な情報)
+    // Not configurable (info that can only be obtained via getInfo)
     status: string;
     modelSlots: ModelSlotUnion[];
     serverAudioInputDevices: ServerAudioDevice[];
@@ -449,7 +449,7 @@ export const DefaultServerSetting: ServerInfo = {
 };
 
 ///////////////////////
-// Workletセッティング
+// Worklet settings
 ///////////////////////
 
 export type WorkletSetting = {
@@ -458,7 +458,7 @@ export type WorkletSetting = {
     volTrancateLength: number;
 };
 ///////////////////////
-// Worklet Nodeセッティング
+// Worklet Node settings
 ///////////////////////
 export const Protocol = {
     sio: "sio",
@@ -489,7 +489,7 @@ export type WorkletNodeSetting = {
 };
 
 ///////////////////////
-// クライアントセッティング
+// Client settings
 ///////////////////////
 export const SampleRate = {
     "48000": 48000,
@@ -511,7 +511,7 @@ export type VoiceChangerClientSetting = {
 };
 
 ///////////////////////
-// Client セッティング
+// Client settings
 ///////////////////////
 export type ClientSetting = {
     workletSetting: WorkletSetting;

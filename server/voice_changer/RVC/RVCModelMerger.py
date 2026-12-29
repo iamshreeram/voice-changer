@@ -12,8 +12,8 @@ class RVCModelMerger(ModelMerger):
     def merge_models(cls, params: VoiceChangerParams, request: ModelMergerRequest, storeSlot: int):
         merged = merge_model(params, request)
 
-        # いったんは、アップロードフォルダに格納する。（歴史的経緯）
-        # 後続のloadmodelを呼び出すことで永続化モデルフォルダに移動させられる。
+        # For now, store it in the upload folder (historical reasons).
+        # A subsequent call to loadmodel moves it to the persistent model folder.
         storeDir = os.path.join(UPLOAD_DIR)
         print("[Voice Changer] store merged model to:", storeDir)
         os.makedirs(storeDir, exist_ok=True)

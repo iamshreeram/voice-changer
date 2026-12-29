@@ -32,7 +32,7 @@ USE_GPU=${USE_GPU:-${DEFAULT_USE_GPU}}
 
 ### 
 if [ "${MODE}" = "TRAIN" ]; then
-    echo "トレーニングを開始します"
+    echo "Starting training"
 
     docker run -it --rm --gpus all --shm-size=128M \
         -v `pwd`/work_dir/logs:/voice-changer-internal/voice-change-service/MMVC_Trainer/logs \
@@ -48,7 +48,7 @@ if [ "${MODE}" = "TRAIN" ]; then
 
 elif [ "${MODE}" = "MMVC" ]; then
     if [ "${USE_GPU}" = "on" ]; then
-        echo "MMVCを起動します(with gpu)"
+        echo "Starting MMVC (with gpu)"
 
         docker run -it --rm --gpus all --shm-size=128M \
         -v `pwd`/vc_resources:/resources \
@@ -59,7 +59,7 @@ elif [ "${MODE}" = "MMVC" ]; then
         -p ${EX_PORT}:18888 \
         $DOCKER_IMAGE "$@"
     else
-        echo "MMVCを起動します(only cpu)"
+        echo "Starting MMVC (only cpu)"
         docker run -it --rm --shm-size=128M \
         -v `pwd`/vc_resources:/resources \
         -e LOCAL_UID=$(id -u $USER) \

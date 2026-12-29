@@ -1,5 +1,5 @@
 import sys
-sys.path.append(".")  # sifiganへのパスが必要。
+sys.path.append(".")  # Requires the path to sifigan.
 import argparse
 
 import torch
@@ -12,7 +12,7 @@ from logging import getLogger
 # import utils
 from models import SynthesizerTrn
 
-# from mmvc_client import Hyperparameters # <- pyaudioなどが必要になるため必要なロジックのみコピペ
+# from mmvc_client import Hyperparameters # <- Only the necessary logic is copied here, since importing it requires pyaudio etc.
 from client_modules import convert_continuos_f0, spectrogram_torch, TextAudioSpeakerCollate, get_hparams_from_file, load_checkpoint
 
 logger = getLogger(__name__)

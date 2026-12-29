@@ -18,7 +18,7 @@ class TextEncoder(nn.Module):
         self.out_channels = out_channels
         self.hidden_channels = hidden_channels
         self.proj = nn.Conv1d(hidden_channels, out_channels * 2, 1)
-        # パラメータを学習しない
+        # Do not train these parameters
         if requires_grad is False:
             for param in self.parameters():
                 param.requires_grad = False
@@ -47,7 +47,7 @@ class ResidualCouplingBlock(nn.Module):
             self.flows.append(ResidualCouplingLayer(channels, hidden_channels, kernel_size, dilation_rate, n_layers, gin_channels=gin_channels, mean_only=True))
             self.flows.append(Flip())
 
-        # パラメータを学習しない
+        # Do not train these parameters
         if requires_grad is False:
             for param in self.parameters():
                 param.requires_grad = False
@@ -77,7 +77,7 @@ class PosteriorEncoder(nn.Module):
         self.enc = WN(hidden_channels, kernel_size, dilation_rate, n_layers, gin_channels=gin_channels)
         self.proj = nn.Conv1d(hidden_channels, out_channels * 2, 1)
 
-        # パラメータを学習しない
+        # Do not train these parameters
         if requires_grad is False:
             for param in self.parameters():
                 param.requires_grad = False
@@ -319,7 +319,7 @@ class SynthesizerTrn(nn.Module):
         # sin, d = self.make_sin_d(f0)
 
         # x, m_p, logs_p, x_mask = self.enc_p(x, x_lengths)
-        # # target sid 作成
+        # # Create target sid
         # target_sids = self.make_random_target_sids(target_ids, sid)
 
         # if self.n_speakers > 0:
@@ -334,18 +334,18 @@ class SynthesizerTrn(nn.Module):
         # z_p = self.flow(z, y_mask, g=g)
         # # VC
         # tgt_z = self.flow(z_p, y_mask, g=tgt_g, reverse=True)
-        # # アライメントの作成
+        # # Create alignment
         # liner_alignment = F.one_hot(torch.arange(0, x.shape[2] + 2)).cuda()
         # liner_alignment = torch.stack([liner_alignment for _ in range(x.shape[0])], axis=0)
         # liner_alignment = F.interpolate(liner_alignment.float(), size=(z.shape[2]), mode="linear", align_corners=True)
         # liner_alignment = liner_alignment[:, 1:-1, :]
-        # # TextEncとPEのshape合わせ
+        # # Match shapes of TextEnc and PE
         # m_p = torch.matmul(m_p, liner_alignment)
         # logs_p = torch.matmul(logs_p, liner_alignment)
 
         # # slice
         # z_slice = slice_segments(z, slice_id, self.segment_size)
-        # # targetのslice
+        # # Slice target
         # tgt_z_slice = slice_segments(tgt_z, slice_id, self.segment_size)
         # # Dec
         # o = self.dec(sin, z_slice, d, sid=g)
@@ -354,7 +354,7 @@ class SynthesizerTrn(nn.Module):
         # return (o, tgt_o), slice_id, x_mask, y_mask, ((z, z_p, m_p), logs_p, m_q, logs_q)
 
     def make_sin_d(self, f0):
-        # f0 から sin と d を作成
+        # Create sin and d from f0
         # f0 : [b, 1, t]
         # sin : [b, 1, t]
         # d : [4][b, 1, t]
@@ -370,15 +370,15 @@ class SynthesizerTrn(nn.Module):
         return in_batch, dfs_batch
 
     def make_random_target_sids(self, target_ids, sid):
-        # target_sids は target_ids をランダムで埋める
+        # Fill target_sids with random values from target_ids
         target_sids = torch.zeros_like(sid)
         for i in range(len(target_sids)):
             source_id = sid[i]
-            deleted_target_ids = target_ids[target_ids != source_id]  # source_id と target_id が同じにならないよう sid と同じものを削除
+            deleted_target_ids = target_ids[target_ids != source_id]  # Remove the entry identical to sid so that source_id and target_id are not the same
             if len(deleted_target_ids) >= 1:
                 target_sids[i] = deleted_target_ids[torch.randint(len(deleted_target_ids), (1,))]
             else:
-                # target_id 候補が無いときは仕方ないので sid を使う
+                # If there are no target_id candidates, use sid as a fallback
                 target_sids[i] = source_id
         return target_sids
 

@@ -10,7 +10,7 @@ module.exports = merge(common, {
                 throw new Error("webpack-dev-server is not defined");
             }
 
-            // ミドルウェアを追加して静的ファイルへのアクセスログを出力
+            // Add middleware to log access to static files
             devServer.app.use(
                 "/",
                 express.static(path.join(__dirname, "dist_web"), {
@@ -20,7 +20,7 @@ module.exports = merge(common, {
                 }),
             );
 
-            // 既存のミドルウェアをそのまま利用
+            // Use the existing middleware as-is
             return middlewares;
         },
         client: {

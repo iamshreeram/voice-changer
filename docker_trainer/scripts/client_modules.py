@@ -47,7 +47,7 @@ class TextAudioSpeakerCollate():
         sid = torch.LongTensor(len(batch))
         spec_padded = torch.FloatTensor(len(batch), batch[0][0].size(0), batch[0][0].size(1))
         f0_padded = torch.FloatTensor(len(batch), 1, batch[0][2].size(0))
-        # 返り値の初期化
+        # Initialize return values
         spec_padded.zero_()
         f0_padded.zero_()
 
@@ -63,30 +63,30 @@ class TextAudioSpeakerCollate():
             spec_lengths[i] = spec.size(1)
 
             sid[i] = row[1]
-            # 推論時 f0/cf0にf0の倍率を乗算してf0/cf0を求める
+            # At inference, multiply f0/cf0 by the f0 scale factor to get f0/cf0
             f0 = row[2] * self.f0_factor
             f0_padded[i, :, :f0.size(0)] = f0
 
             # dfs
             dfs = []
-            # dilated_factor の入力はnumpy!!
+            # dilated_factor input must be numpy!!
             for df, us in zip(self.dense_factors, self.prod_upsample_scales):
                 dfs += [
                     np.repeat(dilated_factor(torch.unsqueeze(f0, dim=1).to('cpu').detach().numpy(), self.sample_rate, df), us)
                 ]
 
-            # よくわからないけど、後で論文ちゃんと読む
+            # Not sure about this yet; will read the paper properly later
             for i in range(len(self.dense_factors)):
                 dfs_batch[i] += [
                     dfs[i].astype(np.float32).reshape(-1, 1)
                 ]  # [(T', 1), ...]
-        # よくわからないdfsを転置
+        # Transpose the dfs (not fully understood)
         for i in range(len(self.dense_factors)):
             dfs_batch[i] = torch.FloatTensor(np.array(dfs_batch[i])).transpose(
                 2, 1
             )  # (B, 1, T')
 
-        # f0/cf0を実際に使うSignalに変換する
+        # Convert f0/cf0 into the Signal actually used
         in_batch = self.signal_generator(f0_padded)
 
         return spec_padded, spec_lengths, sid, in_batch, dfs_batch

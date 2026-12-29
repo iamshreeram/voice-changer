@@ -33,20 +33,20 @@ export const generateEmptyWav = () => {
     const buffer = new ArrayBuffer(44 + 0 * 2);
     const view = new DataView(buffer);
     // https://www.youfit.co.jp/archives/1418
-    writeString(view, 0, 'RIFF');  // RIFFヘッダ
-    view.setUint32(4, 32 + 0 * 2, true); // これ以降のファイルサイズ
-    writeString(view, 8, 'WAVE'); // WAVEヘッダ
-    writeString(view, 12, 'fmt '); // fmtチャンク
-    view.setUint32(16, 16, true); // fmtチャンクのバイト数
-    view.setUint16(20, 1, true); // フォーマットID
-    view.setUint16(22, 1, true); // チャンネル数
-    view.setUint32(24, 48000, true); // サンプリングレート
-    view.setUint32(28, 48000 * 2, true); // データ速度
-    view.setUint16(32, 2, true); // ブロックサイズ
-    view.setUint16(34, 16, true); // サンプルあたりのビット数
-    writeString(view, 36, 'data'); // dataチャンク
-    view.setUint32(40, 0 * 2, true); // 波形データのバイト数
-    // floatTo16BitPCM(view, 44, samples); // 波形データ
+    writeString(view, 0, 'RIFF');  // RIFF header
+    view.setUint32(4, 32 + 0 * 2, true); // File size from here on
+    writeString(view, 8, 'WAVE'); // WAVE header
+    writeString(view, 12, 'fmt '); // fmt chunk
+    view.setUint32(16, 16, true); // fmt chunk size in bytes
+    view.setUint16(20, 1, true); // Format ID
+    view.setUint16(22, 1, true); // Channel count
+    view.setUint32(24, 48000, true); // Sample rate
+    view.setUint32(28, 48000 * 2, true); // Data rate
+    view.setUint16(32, 2, true); // Block size
+    view.setUint16(34, 16, true); // Bits per sample
+    writeString(view, 36, 'data'); // data chunk
+    view.setUint32(40, 0 * 2, true); // Waveform data size in bytes
+    // floatTo16BitPCM(view, 44, samples); // Waveform data
     // console.log(view)
     const audioBlob = new Blob([view], { type: 'audio/wav' });
     // const duration = samples.length / SampleRate
@@ -57,10 +57,10 @@ export const generateEmptyWav = () => {
 export const convert48KhzTo24Khz = async (blob: Blob, startSec?: number, endSec?: number) => {
     blob.arrayBuffer;
     const oldView = new DataView(await blob.arrayBuffer());
-    const sampleBytes = oldView.getUint32(40, true); // サンプルデータサイズ = 長さ * 2byte(16bit)
+    const sampleBytes = oldView.getUint32(40, true); // Sample data size = length * 2byte(16bit)
     const sampleLength24Khz = Math.floor(sampleBytes / 2 / 2) + 1;
-    // サンプルデータサイズ　 / 2bytes(16bit) => サンプル数(48Khz),
-    // サンプル数(48Khz) / 2 = サンプル数(24Khz)　※ 小数点切り捨て + 1
+    // Sample data size / 2bytes(16bit) => number of samples (48Khz),
+    // number of samples (48Khz) / 2 = number of samples (24Khz), rounded down + 1
 
     const startIndex = startSec ? Math.floor(startSec * 24000) : 0;
     const endIndex = endSec ? Math.floor(endSec * 24000) : sampleLength24Khz - 1;
@@ -75,19 +75,19 @@ export const convert48KhzTo24Khz = async (blob: Blob, startSec?: number, endSec?
     const buffer = new ArrayBuffer(44 + sampleNum * 2);
     const newView = new DataView(buffer);
     // https://www.youfit.co.jp/archives/1418
-    writeString(newView, 0, "RIFF"); // RIFFヘッダ
-    newView.setUint32(4, 32 + sampleNum * 2, true); // これ以降のファイルサイズ
-    writeString(newView, 8, "WAVE"); // WAVEヘッダ
-    writeString(newView, 12, "fmt "); // fmtチャンク
-    newView.setUint32(16, 16, true); // fmtチャンクのバイト数
-    newView.setUint16(20, 1, true); // フォーマットID
-    newView.setUint16(22, 1, true); // チャンネル数
-    newView.setUint32(24, 24000, true); // サンプリングレート
-    newView.setUint32(28, 24000 * 2, true); // データ速度
-    newView.setUint16(32, 2, true); // ブロックサイズ
-    newView.setUint16(34, 16, true); // サンプルあたりのビット数
-    writeString(newView, 36, "data"); // dataチャンク
-    newView.setUint32(40, sampleNum * 2, true); // 波形データのバイト数
+    writeString(newView, 0, "RIFF"); // RIFF header
+    newView.setUint32(4, 32 + sampleNum * 2, true); // File size from here on
+    writeString(newView, 8, "WAVE"); // WAVE header
+    writeString(newView, 12, "fmt "); // fmt chunk
+    newView.setUint32(16, 16, true); // fmt chunk size in bytes
+    newView.setUint16(20, 1, true); // Format ID
+    newView.setUint16(22, 1, true); // Channel count
+    newView.setUint32(24, 24000, true); // Sample rate
+    newView.setUint32(28, 24000 * 2, true); // Data rate
+    newView.setUint16(32, 2, true); // Block size
+    newView.setUint16(34, 16, true); // Bits per sample
+    writeString(newView, 36, "data"); // data chunk
+    newView.setUint32(40, sampleNum * 2, true); // Waveform data size in bytes
     const offset = 44;
     // console.log("converting...", sampleBytes);
     for (let i = 0; i < sampleNum; i++) {

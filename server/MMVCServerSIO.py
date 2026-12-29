@@ -6,6 +6,11 @@ import socket
 import platform
 import os
 import argparse
+import contextlib
+import json
+import signal
+import threading
+import time
 from Exceptions import WeightDownladException
 from downloader.SampleDownloader import downloadInitialSamples
 from downloader.WeightDownloader import downloadWeight
@@ -68,6 +73,8 @@ def setupArgParser():
     parser.add_argument("--host", type=str, default='127.0.0.1', help="IP address of the network interface to listen for HTTP connections. Specify 0.0.0.0 to listen on all interfaces.")
     parser.add_argument("--allowed-origins", action='append', default=[], help="List of URLs to allow connection from, i.e. https://example.com. Allows http(s)://127.0.0.1:{port} and http(s)://localhost:{port} by default.")
 
+    parser.add_argument("--headless", type=strtobool, default=False, help="run without browser/native client/downloads: foreground uvicorn, exit codes per the headless runner")
+
     return parser
 
 
@@ -121,6 +128,134 @@ HOST = args.host
 PORT = args.p
 
 
+HEADLESS_STOP_SIGNALS = {
+    signal.SIGINT: "SIGINT",
+    signal.SIGTERM: "SIGTERM",
+}
+if hasattr(signal, "SIGHUP"):  # not available on Windows; the default GUI start must not depend on it
+    HEADLESS_STOP_SIGNALS[signal.SIGHUP] = "SIGTERM"  # HUP is handled exactly like TERM
+HEADLESS_WATCHDOG_SECONDS = 5.0
+HEADLESS_PARENT_POLL_SECONDS = 1.0  # orphan guard: how often the supervisor pid is checked
+
+
+def parseParentPid(text: str | None) -> int | None:
+    try:
+        pid = int(text) if text else 0
+    except ValueError:
+        return None
+    return pid if pid > 0 else None
+
+
+def _exitNow(code: int):
+    # os._exit: a non-daemon ServerDevice thread must never keep the process alive
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(code)
+
+
+class HeadlessRunner:
+    """Foreground uvicorn for --headless. Owns INT/TERM/HUP and decides the exit code."""
+
+    def __init__(self, app, host: str, port: int, logLevel: str):
+        self.port = port
+        self.stopReason: str | None = None
+        self.failed = False
+        self.watchdog: threading.Timer | None = None
+        self.stopped = threading.Event()
+        self.server = uvicorn.Server(uvicorn.Config(app=app, host=host, port=int(port), reload=False, log_level=logLevel))
+        # uvicorn 0.21.1 installs its own handlers from serve() via install_signal_handlers(); newer releases
+        # wrap serve() in capture_signals() and re-raise captured signals on exit. Route both to this runner,
+        # so the stop reason stays ours and no signal is re-raised.
+        self.server.install_signal_handlers = self.installSignalHandlers
+        self.server.capture_signals = contextlib.nullcontext
+
+    def installSignalHandlers(self):
+        for sig in HEADLESS_STOP_SIGNALS:
+            signal.signal(sig, self.onStopSignal)
+
+    def onStopSignal(self, sig, frame):
+        self.requestStop(HEADLESS_STOP_SIGNALS[sig])
+
+    def requestStop(self, reason: str):
+        # One graceful stop path for signals and for PARENT_DIED; the first reason wins.
+        if self.stopReason is None:
+            self.stopReason = reason
+        self.server.should_exit = True
+        if self.watchdog is None:
+            self.watchdog = threading.Timer(HEADLESS_WATCHDOG_SECONDS, self.finish)
+            self.watchdog.daemon = True
+            self.watchdog.start()
+
+    def exitCode(self) -> int:
+        clean = not self.failed and self.server.started and self.stopReason in ("SIGINT", "SIGTERM", "PARENT_DIED")
+        return 0 if clean else 1
+
+    def finish(self):
+        _exitNow(self.exitCode())
+
+    def watchParent(self, parentPid: int):
+        # Orphan guard: if the supervisor (easy/vc_easy.py) is SIGKILLed it cannot stop us, so we are
+        # reparented (getppid changes). Then stop gracefully, exactly like SIGTERM, so the port is freed.
+        while not self.stopped.is_set():
+            time.sleep(HEADLESS_PARENT_POLL_SECONDS)
+            if os.getppid() != parentPid:
+                logger.warning("[Voice Changer] supervisor %s is gone, stopping", parentPid)
+                self.requestStop("PARENT_DIED")
+                return
+
+    def writeReadyWhenStarted(self):
+        readyPath = os.environ.get("VC_READY_FILE")
+        if not readyPath:
+            return
+        try:
+            while not self.server.started:
+                if self.stopped.is_set():
+                    return
+                time.sleep(0.05)
+            token = os.path.basename(readyPath).split(".")[-1]
+            payload = {"token": token, "pid": os.getpid(), "port": int(self.port)}
+            tmpPath = f"{readyPath}.tmp"
+            with open(tmpPath, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmpPath, readyPath)
+        except Exception:
+            logger.exception("[Voice Changer] failed to write the ready file")
+
+    def run(self):
+        try:
+            self.installSignalHandlers()
+            threading.Thread(target=self.writeReadyWhenStarted, daemon=True).start()
+            parentPid = parseParentPid(os.environ.get("VC_PARENT_PID"))
+            if parentPid is not None:
+                threading.Thread(target=self.watchParent, args=(parentPid,), daemon=True).start()
+            self.server.run()
+        except BaseException:  # bind failure (SystemExit from uvicorn) or any startup/runtime error
+            self.failed = True
+            logger.exception("[Voice Changer] headless server failed")
+        finally:
+            self.stopped.set()
+            self.finish()
+
+
+def runHeadless():
+    # No weight/sample downloads, no native client, no fork. Runtime dirs are relative to the cwd.
+    from voice_changer.Local.ServerDevice import enableHeadless
+
+    enableHeadless()  # the flag is set before ServerDevice is built; it is never read from the environment
+    try:
+        voiceChangerManager = VoiceChangerManager.get_instance(voiceChangerParams)
+        app_fastapi = MMVC_Rest.get_instance(voiceChangerManager, voiceChangerParams, args.allowed_origins, PORT, headless=True)
+        app = MMVC_SocketIOApp.get_instance(app_fastapi, voiceChangerManager, args.allowed_origins, PORT)
+    except BaseException:  # the ServerDevice thread is non-daemon: exit explicitly
+        logger.exception("[Voice Changer] headless startup failed")
+        _exitNow(1)
+    printMessage(f"Headless server starting on {HOST}:{PORT}", level=2)
+    HeadlessRunner(app, HOST, PORT, args.logLevel).run()  # never returns
+
+
 def localServer(logLevel: str = "critical", key_path: str | None = None, cert_path: str | None = None):
     try:
         uvicorn.run(
@@ -145,7 +280,7 @@ if __name__ == "MMVCServerSIO":
 
 
 if __name__ == "__mp_main__":
-    # printMessage("サーバプロセスを起動しています。", level=2)
+    # printMessage("The server process is starting up.", level=2)
     printMessage("The server process is starting up.", level=2)
 
 if __name__ == "__main__":
@@ -153,17 +288,20 @@ if __name__ == "__main__":
 
     logger.debug(args)
 
+    if args.headless:
+        runHeadless()  # never returns: the runner exits the process itself
+
     printMessage(f"PYTHON:{sys.version}", level=2)
-    # printMessage("Voice Changerを起動しています。", level=2)
+    # printMessage("Activating the Voice Changer.", level=2)
     printMessage("Activating the Voice Changer.", level=2)
-    # ダウンロード(Weight)
+    # Download (Weight)
     try:
         downloadWeight(voiceChangerParams)
     except WeightDownladException:
-        # printMessage("RVC用のモデルファイルのダウンロードに失敗しました。", level=2)
+        # printMessage("failed to download weight for rvc", level=2)
         printMessage("failed to download weight for rvc", level=2)
 
-    # ダウンロード(Sample)
+    # Download (Sample)
     try:
         downloadInitialSamples(args.sample_mode, args.model_dir)
     except Exception as e:
@@ -181,9 +319,9 @@ if __name__ == "__main__":
         EX_IP = os.environ["EX_IP"]
         printMessage(f"External_IP:{EX_IP}", level=1)
 
-    # HTTPS key/cert作成
+    # Create HTTPS key/cert
     if args.https and args.httpsSelfSigned == 1:
-        # HTTPS(おれおれ証明書生成)
+        # HTTPS (generate self-signed certificate)
         os.makedirs(SSL_KEY_DIR, exist_ok=True)
         key_base_name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         keyname = f"{key_base_name}.key"
@@ -214,24 +352,24 @@ if __name__ == "__main__":
         printMessage("protocol: HTTP", level=1)
     printMessage("-- ---- -- ", level=1)
 
-    # アドレス表示
+    # Display addresses
     printMessage("Please open the following URL in your browser.", level=2)
-    # printMessage("ブラウザで次のURLを開いてください.", level=2)
+    # printMessage("Please open the following URL in your browser.", level=2)
     if args.https == 1:
         printMessage("https://<IP>:<PORT>/", level=1)
     else:
         printMessage("http://<IP>:<PORT>/", level=1)
 
-    # printMessage("多くの場合は次のいずれかのURLにアクセスすると起動します。", level=2)
+    # printMessage("In many cases, it will launch when you access any of the following URLs.", level=2)
     printMessage("In many cases, it will launch when you access any of the following URLs.", level=2)
-    if "EX_PORT" in locals() and "EX_IP" in locals():  # シェルスクリプト経由起動(docker)
+    if "EX_PORT" in locals() and "EX_IP" in locals():  # launched via shell script (docker)
         if args.https == 1:
             printMessage(f"https://localhost:{EX_PORT}/", level=1)
             for ip in EX_IP.strip().split(" "):
                 printMessage(f"https://{ip}:{EX_PORT}/", level=1)
         else:
             printMessage(f"http://localhost:{EX_PORT}/", level=1)
-    else:  # 直接python起動
+    else:  # launched directly with python
         if args.https == 1:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.connect((args.test_connect, 80))
@@ -241,9 +379,9 @@ if __name__ == "__main__":
         else:
             printMessage(f"http://localhost:{PORT}/", level=1)
 
-    # サーバ起動
+    # Start server
     if args.https:
-        # HTTPS サーバ起動
+        # Start HTTPS server
         try:
             localServer(args.logLevel, key_path, cert_path)
         except Exception as e:

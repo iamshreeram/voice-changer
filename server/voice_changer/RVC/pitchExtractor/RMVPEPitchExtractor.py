@@ -21,11 +21,11 @@ class RMVPEPitchExtractor(PitchExtractor):
         self.rmvpe = RMVPE(model_path=file, is_half=False, device=self.device)
 
     def extract(self, audio, pitchf, f0_up_key, sr, window, silence_front=0):
-        hop_size = 160  # RMVPE固定
+        hop_size = 160  # fixed for RMVPE
 
         offset_frame_number = silence_front * 16000
         start_frame = int(offset_frame_number / hop_size)  # frame
-        real_silence_front = start_frame * hop_size / 16000  # 秒
+        real_silence_front = start_frame * hop_size / 16000  # seconds
         audio = audio[int(np.round(real_silence_front * 16000)):]
 
         f0 = self.rmvpe.infer_from_audio_t(audio, thred=0.03)

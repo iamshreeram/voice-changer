@@ -25,7 +25,7 @@ export type MediaRecorderStateAndMethod = MediaRecorderState & {
 }
 
 
-// AudioInputデータを蓄積するAudiowStreamer
+// AudiowStreamer that accumulates AudioInput data
 class AudioStreamer extends Duplex {
     chunks: Float32Array[] = []
     SampleRate: number
@@ -44,7 +44,7 @@ class AudioStreamer extends Duplex {
         this.initializeData()
     }
 
-    // 蓄積したデータをWavに変換して返す
+    // Convert accumulated data to WAV and return it
     getRecordedData = () => {
         const sampleSize = this.chunks.reduce((prev, cur) => {
             return prev + cur.length
@@ -76,20 +76,20 @@ class AudioStreamer extends Duplex {
         const buffer = new ArrayBuffer(44 + samples.length * 2);
         const view = new DataView(buffer);
         // https://www.youfit.co.jp/archives/1418
-        writeString(view, 0, 'RIFF');  // RIFFヘッダ
-        view.setUint32(4, 32 + samples.length * 2, true); // これ以降のファイルサイズ
-        writeString(view, 8, 'WAVE'); // WAVEヘッダ
-        writeString(view, 12, 'fmt '); // fmtチャンク
-        view.setUint32(16, 16, true); // fmtチャンクのバイト数
-        view.setUint16(20, 1, true); // フォーマットID
-        view.setUint16(22, 1, true); // チャンネル数
-        view.setUint32(24, this.SampleRate, true); // サンプリングレート
-        view.setUint32(28, this.SampleRate * 2, true); // データ速度
-        view.setUint16(32, 2, true); // ブロックサイズ
-        view.setUint16(34, 16, true); // サンプルあたりのビット数
-        writeString(view, 36, 'data'); // dataチャンク
-        view.setUint32(40, samples.length * 2, true); // 波形データのバイト数
-        floatTo16BitPCM(view, 44, samples); // 波形データ
+        writeString(view, 0, 'RIFF');  // RIFF header
+        view.setUint32(4, 32 + samples.length * 2, true); // File size from here on
+        writeString(view, 8, 'WAVE'); // WAVE header
+        writeString(view, 12, 'fmt '); // fmt chunk
+        view.setUint32(16, 16, true); // fmt chunk size in bytes
+        view.setUint16(20, 1, true); // Format ID
+        view.setUint16(22, 1, true); // Channel count
+        view.setUint32(24, this.SampleRate, true); // Sample rate
+        view.setUint32(28, this.SampleRate * 2, true); // Data rate
+        view.setUint16(32, 2, true); // Block size
+        view.setUint16(34, 16, true); // Bits per sample
+        writeString(view, 36, 'data'); // data chunk
+        view.setUint32(40, samples.length * 2, true); // Waveform data size in bytes
+        floatTo16BitPCM(view, 44, samples); // Waveform data
         console.log(view)
         const audioBlob = new Blob([view], { type: 'audio/wav' });
         const duration = samples.length / this.SampleRate
@@ -98,7 +98,7 @@ class AudioStreamer extends Duplex {
 
     }
 
-    // AudioInputを蓄積
+    // Accumulate AudioInput
     public _write(chunk: AudioBuffer, _encoding: any, callback: any) {
         const buffer = chunk.getChannelData(0);
         // console.log("SAMPLERATE:", chunk.sampleRate, chunk.numberOfChannels, chunk.length)
@@ -125,7 +125,7 @@ export const useMediaRecorder = (): MediaRecorderStateAndMethod => {
     const [micMediaStream, setMicMediaStream] = useState<MediaStream>()
     const [vfMediaStream, setVfMediaStream] = useState<MediaStream>()
 
-    // 生の(ノイキャンなしの)データ蓄積用Streamer
+    // Streamer for accumulating raw data (without noise cancellation)
     const micAudioStreamer = useMemo(() => {
         return new AudioStreamer({ objectMode: true, SampleRate: applicationSetting.applicationSetting.sample_rate })
     }, [])
@@ -139,7 +139,7 @@ export const useMediaRecorder = (): MediaRecorderStateAndMethod => {
         return s
     }, [])
 
-    // ノイキャンしたデータの蓄積用Streamer
+    // Streamer for accumulating noise-canceled data
     const vfAudioStreamer = useMemo(() => {
         return new AudioStreamer({ objectMode: true, SampleRate: applicationSetting.applicationSetting.sample_rate })
     }, [])
@@ -154,12 +154,12 @@ export const useMediaRecorder = (): MediaRecorderStateAndMethod => {
     }, [])
 
 
-    // AudioInput変更のトリガー
+    // Trigger on AudioInput change
     useEffect(() => {
         setNewAudioInputDevice(deviceManagerState.audioInputDeviceId || "")
     }, [deviceManagerState.audioInputDeviceId])
 
-    // AudioInput変更のトリガーによりinputのパイプラインを再生成する
+    // Regenerate the input pipeline when AudioInput changes
     const setNewAudioInputDevice = async (deviceId: string) => {
         console.log("setNewAudioInputDevice", deviceId)
         let vf = voiceFocusDeviceTransformer

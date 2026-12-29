@@ -43,7 +43,7 @@ def merge_model(params: VoiceChangerParams, request: ModelMergerRequest):
             continue
         slotInfo = slotManager.get_slot_info(f.slotIndex)
 
-        filename = os.path.join(params.model_dir, str(f.slotIndex), os.path.basename(slotInfo.modelFile))  # slotInfo.modelFileはv.1.5.3.11以前はmodel_dirから含まれている。
+        filename = os.path.join(params.model_dir, str(f.slotIndex), os.path.basename(slotInfo.modelFile))  # slotInfo.modelFile included model_dir in versions before v.1.5.3.11.
 
         weight, state_dict = load_weight(filename)
         weights.append(weight)

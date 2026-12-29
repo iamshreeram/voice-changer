@@ -1,8 +1,8 @@
 MMVC Server
 ----
-# 起動方法
+# How to start
 
-(1) Datasetを`trainer/dataset`におく
+(1) Place the dataset in `trainer/dataset`
 ```sh
 trainer/dataset/
 ├── 00_myvoice
@@ -41,25 +41,25 @@ trainer/dataset/
 └── multi_speaker_correspondence.txt
 ```
 
-(2) start_trainer.shをrootにコピー
+(2) Copy start_trainer.sh to the root
 
-(3) `bash start_trainer.sh`を実行
+(3) Run `bash start_trainer.sh`
 
-(4) Docker内で次のコマンドを実行
-batch sizeは適宜調整
+(4) Run the following commands inside Docker
+Adjust the batch size as needed
 ```sh
 $ cp configs_org/baseconfig.json configs/
 $ python3 normalize.py True
 $ python3 create_dataset.py -f train_config -s 24000 -m dataset/multi_speaker_correspondence.txt
 $ tensorboard --logdir logs --port 5000 --bind_all &
-# batch size 変更
+# change batch size
 $ python3 train_ms.py -c configs/train_config.json -m 20220306_24000 -fg fine_model/G_v15_best.pth -fd fine_model/D_v15_best.pth
 
 
 $ python3 train_ms.py -c configs/train_config.json -m 20220306_24000
 ```
 
-(x) テスト
+(x) Test
 ```
 $ python3 MMVC_Client/python/conver_test.py -m logs/G_40000.pth -c configs/train_config.json -s 0 -t 101 --input dataset/00_myvoice/wav/emotion011.wav --output dataset/test.wav --f0_scale 3
 ```

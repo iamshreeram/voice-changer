@@ -63,7 +63,7 @@ export const AppStateProvider = ({ children }: Props) => {
     useEffect(() => {
         if (appRoot.appGuiSettingState.edition.indexOf("web") >= 0 && clientState.clientState.initialized) {
             clientState.clientState.setWorkletNodeSetting({ ...clientState.clientState.setting.workletNodeSetting, protocol: "internal" });
-            // webInfoState.loadVoiceChanagerModel(); // hook内でuseEffectでinvoke
+            // webInfoState.loadVoiceChanagerModel(); // invoked by useEffect inside the hook
         }
     }, [clientState.clientState.initialized]);
 

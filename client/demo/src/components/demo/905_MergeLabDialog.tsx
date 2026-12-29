@@ -10,7 +10,7 @@ export const MergeLabDialog = () => {
     const [currentFilter, setCurrentFilter] = useState<string>("");
     const [mergeElements, setMergeElements] = useState<MergeElement[]>([]);
 
-    // スロットが変更されたときの初期化処理
+    // Initialization when the slot changes
     const newSlotChangeKey = useMemo(() => {
         if (!serverSetting.serverSetting.modelSlots) {
             return "";
@@ -69,7 +69,7 @@ export const MergeLabDialog = () => {
         }
     }, [filterItems]);
     useEffect(() => {
-        // models はフィルタ後の配列
+        // models is the array after filtering
         const newMergeElements = models.map((x) => {
             return { slotIndex: x.slotIndex, filename: x.modelFile, strength: 0 };
         });

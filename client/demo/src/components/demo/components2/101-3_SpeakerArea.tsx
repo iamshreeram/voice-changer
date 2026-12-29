@@ -65,7 +65,7 @@ export const SpeakerArea = (_props: SpeakerAreaProps) => {
             return <></>;
         }
         if (selected.slotIndex == "Beatrice-JVS") {
-            return; // beatrice JVS は変換先話者をグラフから選択するので、ここでは表示しない
+            return; // beatrice JVS selects the target speaker from the graph, so it is not shown here
         }
 
         const options = Object.keys(selected.speakers).map((key) => {

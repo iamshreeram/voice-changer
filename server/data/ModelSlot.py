@@ -208,7 +208,7 @@ def loadAllSlotInfo(model_dir: str):
     slotInfos: list[ModelSlots] = []
     for slotIndex in range(MAX_SLOT_NUM):
         slotInfo = loadSlotInfo(model_dir, slotIndex)
-        slotInfo.slotIndex = slotIndex  # スロットインデックスは動的に注入
+        slotInfo.slotIndex = slotIndex  # slot index is injected dynamically
         slotInfos.append(slotInfo)
 
     slotInfo = loadSlotInfo(MODEL_DIR_STATIC, "Beatrice-JVS")
@@ -220,5 +220,5 @@ def saveSlotInfo(model_dir: str, slotIndex: int, slotInfo: ModelSlots):
     slotDir = os.path.join(model_dir, str(slotIndex))
     print("SlotInfo:::", slotInfo)
     slotInfoDict = asdict(slotInfo)
-    slotInfo.slotIndex = -1  # スロットインデックスは動的に注入
+    slotInfo.slotIndex = -1  # slot index is injected dynamically
     json.dump(slotInfoDict, open(os.path.join(slotDir, "params.json"), "w"), indent=4)

@@ -110,14 +110,14 @@ export const useServerSetting = (
     useState<ServerInfo>(DefaultServerSetting);
   const setServerSetting = (info: ServerInfo) => {
     if (!info.modelSlots) {
-      // サーバが情報を空で返したとき。Web版対策
+      // When the server returns empty info. Workaround for the web version
       return;
     }
     _setServerSetting(info);
   };
 
   //////////////
-  // 設定
+  // Settings
   /////////////
   const updateServerSettings = useMemo(() => {
     return async (setting: ServerInfo) => {
@@ -141,12 +141,12 @@ export const useServerSetting = (
   }, [props.voiceChangerClient, serverSetting]);
 
   //////////////
-  // 操作
+  // Operations
   /////////////
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [isUploading, setIsUploading] = useState<boolean>(false);
 
-  // (e) モデルアップロード
+  // (e) Model upload
   const _uploadFile2 = useMemo(() => {
     return async (
       file: File,
@@ -167,7 +167,7 @@ export const useServerSetting = (
     };
   }, [props.voiceChangerClient]);
 
-  // 新しいアップローダ
+  // New uploader
   const uploadModel = useMemo(() => {
     return async (setting: ModelUploadSetting) => {
       if (!props.voiceChangerClient) {

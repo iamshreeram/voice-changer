@@ -23,7 +23,7 @@ class CrepePitchExtractor(PitchExtractor):
 
         offset_frame_number = silence_front * 16000
         start_frame = int(offset_frame_number / hop_size)  # frame
-        real_silence_front = start_frame * hop_size / 16000  # 秒
+        real_silence_front = start_frame * hop_size / 16000  # seconds
         audio_t = audio_t[:, int(np.round(real_silence_front * 16000)):]
 
         f0, pd = torchcrepe.predict(
@@ -39,7 +39,7 @@ class CrepePitchExtractor(PitchExtractor):
             device=self.device,
             return_periodicity=True,
         )
-        f0 = torchcrepe.filter.median(f0, 3)  # 本家だとmeanですが、harvestに合わせmedianフィルタ
+        f0 = torchcrepe.filter.median(f0, 3)  # The original uses mean, but a median filter is used to match harvest
         pd = torchcrepe.filter.median(pd, 3)
         f0[pd < 0.1] = 0
         f0 = f0.squeeze()

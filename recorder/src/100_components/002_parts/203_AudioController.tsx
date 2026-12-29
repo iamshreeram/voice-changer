@@ -42,7 +42,7 @@ export const AudioController = () => {
         switch (audioControllerState.audioControllerState) {
             case "stop":
 
-                // ボタンの状態
+                // Button state
                 buttonStates.recordButtonClass = enabledButtonClass; // [action needed]
                 buttonStates.stopButtonClass = activeButtonClass;
                 if (audioControllerState.tempUserData.vfWavBlob) {
@@ -52,7 +52,7 @@ export const AudioController = () => {
                 }
                 if (audioControllerState.unsavedRecord) {
                     {
-                        // セーブされていない新録がある場合。
+                        // When there is an unsaved new recording.
                         buttonStates.keepButtonClass = attentionButtonClass; // [action needed]
                         buttonStates.dismissButtonClass = attentionButtonClass; // [action needed]
                     }
@@ -61,20 +61,20 @@ export const AudioController = () => {
                     buttonStates.dismissButtonClass = disabledButtonClass;
                 }
 
-                // ボタンのアクション
+                // Button action
                 buttonStates.recordAction = () => {
                     audioControllerState.setAudioControllerState("record");
                     mediaRecorderState.startRecord();
                 };
                 if (audioControllerState.tempUserData.vfWavBlob) {
-                    // バッファ上に音声がある場合。（ローカルストレージ、新録両方。）
+                    // When audio exists in the buffer (both local storage and new recordings).
                     buttonStates.playAction = () => {
                         audioControllerState.setAudioControllerState("play");
                         waveSurferState.playRegion();
                     };
                 }
                 if (audioControllerState.unsavedRecord) {
-                    // セーブされていない新録がある場合。
+                    // When there is an unsaved new recording.
                     buttonStates.keepAction = () => {
                         audioControllerState.saveWavBlob()
                         audioControllerState.setUnsavedRecord(false);

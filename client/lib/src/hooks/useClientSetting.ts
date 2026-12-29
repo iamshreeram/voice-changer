@@ -16,7 +16,7 @@ export type ClientSettingState = {
 };
 
 export const useClientSetting = (props: UseClientSettingProps): ClientSettingState => {
-    // 更新比較用
+    // For update comparison
     const [voiceChangerClientSetting, setVoiceChangerClientSetting] = useState<VoiceChangerClientSetting>(props.voiceChangerClientSetting);
 
     useEffect(() => {
@@ -43,7 +43,7 @@ export const useClientSetting = (props: UseClientSettingProps): ClientSettingSta
     }, [props.voiceChangerClient]);
 
     //////////////
-    // 操作
+    // Operations
     /////////////
     // (1) start
     const start = useMemo(() => {

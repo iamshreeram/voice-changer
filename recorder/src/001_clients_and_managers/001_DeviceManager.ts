@@ -21,7 +21,7 @@ export class DeviceManager {
     }
 
 
-    // (A) Device List生成
+    // (A) Generate device list
     reloadDevices = async () => {
         try {
             await navigator.mediaDevices.getUserMedia({ video: true, audio: true });

@@ -144,7 +144,7 @@ def downloadWeight(voiceChangerParams: VoiceChangerParams):
     if os.path.exists(hubert_base) is False or os.path.exists(hubert_base_jp) is False or os.path.exists(hubert_soft) is False or os.path.exists(nsf_hifigan) is False or os.path.exists(nsf_hifigan_config) is False:
         raise WeightDownladException()
 
-    # ファイルサイズをログに書き込む。（デバッグ用）
+    # Write file size to log. (for debugging)
     for weight in weight_files:
         if os.path.exists(weight):
             file_size = os.path.getsize(weight)

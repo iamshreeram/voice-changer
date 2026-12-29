@@ -61,7 +61,7 @@ class SpeakerEncoder:
         for index in tqdm(range(len(audio_list))):
             audio = audio_list[index]
             sample_rate = sr_list[index]
-            f_len = int(50 * len(audio) / sample_rate)  # 50f/s is for sr=16000，hop_size=320
+            f_len = int(50 * len(audio) / sample_rate)  # 50f/s is for sr=16000, hop_size=320
             spk_emb = self.__call__(audio=audio, sample_rate=sample_rate)
             spk_emb = np.tile(spk_emb, (f_len, 1))
             if batch_spk_emb is None:
@@ -75,7 +75,7 @@ class SpeakerEncoder:
         print("Get mean spk_emb from path_list")
         for path in tqdm(path_list):
             audio, sample_rate = librosa.load(path, sr=None)
-            f_len = int(50 * len(audio) / sample_rate)  # 50f/s is for sr=16000，hop_size=320
+            f_len = int(50 * len(audio) / sample_rate)  # 50f/s is for sr=16000, hop_size=320
             spk_emb = self.__call__(audio=audio, sample_rate=sample_rate)
             spk_emb = np.tile(spk_emb, (f_len, 1))
             if batch_spk_emb is None:

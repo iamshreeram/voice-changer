@@ -42,7 +42,7 @@ WORKDIR /MMVC_Trainer/MMVC_Client
 RUN git checkout 461cb231b57cbb17243110eaac8435d9cca24a26
 
 WORKDIR /
-# ↓ テストスクリプトはTrainerのrootに置くとmodelsがconflictする。
+# ↓ Placing the test script in the Trainer root causes a conflict with models.
 ADD /scripts /MMVC_Trainer/MMVC_Client/python/
 ADD /model/D_v15_best.pth /MMVC_Trainer/fine_model/
 ADD /model/G_v15_best.pth /MMVC_Trainer/fine_model/

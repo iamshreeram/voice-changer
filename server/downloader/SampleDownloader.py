@@ -81,7 +81,7 @@ def _downloadSamples(samples: list[ModelSamples], sampleModelIds: list[Tuple[str
         targetSampleParams = initSampleId[1]
         targetSlotIndex = slotIndex[i]
 
-        # 初期サンプルをサーチ
+        # Search for initial samples
         match = False
         for sample in samples:
             if sample.id == targetSampleId:
@@ -91,7 +91,7 @@ def _downloadSamples(samples: list[ModelSamples], sampleModelIds: list[Tuple[str
             logger.warn(f"[Voice Changer] initiail sample not found. {targetSampleId}")
             continue
 
-        # 検出されたら、、、
+        # If detected, ...
         slotDir = os.path.join(model_dir, str(targetSlotIndex))
         slotInfo: ModelSlot = ModelSlot()
         if sample.voiceChangerType == "RVC":
@@ -201,7 +201,7 @@ def _downloadSamples(samples: list[ModelSamples], sampleModelIds: list[Tuple[str
         else:
             logger.warn(f"[Voice Changer] {sample.voiceChangerType} is not supported.")
 
-    # ダウンロード
+    # Download
     logger.info("[Voice Changer] Downloading model files...")
     if withoutTqdm:
         with ThreadPoolExecutor() as pool:
@@ -210,7 +210,7 @@ def _downloadSamples(samples: list[ModelSamples], sampleModelIds: list[Tuple[str
         with ThreadPoolExecutor() as pool:
             pool.map(download, downloadParams)
 
-    # メタデータ作成
+    # Create metadata
     logger.info("[Voice Changer] Generating metadata...")
     for targetSlotIndex in slotIndex:
         slotInfo = modelSlotManager.get_slot_info(targetSlotIndex)

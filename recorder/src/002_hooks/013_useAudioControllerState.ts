@@ -84,7 +84,7 @@ export const useAudioControllerState = (): AudioControllerStateAndMethod => {
     const [tempUserData, setTempUserData] = useState<TempUserData>(tempUserDataRef.current)
 
 
-    // 録音したデータをテンポラリバッファに格納
+    // Store recorded data in the temporary buffer
     const setTempWavBlob = (micBlob: Blob | undefined, vfBlob: Blob | undefined, micWavSamples: Float32Array | undefined, vfWavSamples: Float32Array | undefined, micSpec: string, vfSpec: string, region: [number, number]) => {
         tempUserDataRef.current.micWavBlob = micBlob
         tempUserDataRef.current.vfWavBlob = vfBlob
@@ -96,7 +96,7 @@ export const useAudioControllerState = (): AudioControllerStateAndMethod => {
         setTempUserData({ ...tempUserDataRef.current })
     }
 
-    // テンポラリをストレージにセーブ
+    // Save temporary data to storage
     const saveWavBlob = () => {
         fixedUserDataRef.current.micWavBlob = tempUserDataRef.current.micWavBlob
         fixedUserDataRef.current.vfWavBlob = tempUserDataRef.current.vfWavBlob
@@ -110,7 +110,7 @@ export const useAudioControllerState = (): AudioControllerStateAndMethod => {
         appStateStorageState.saveUserData(applicationSetting.applicationSetting.current_text, wavFilePrefix, applicationSetting.applicationSetting.current_text_index, fixedUserDataRef.current)
     }
 
-    // ストレージからロードして、確定データを復帰
+    // Load from storage and restore the confirmed data
     const loadWavBlob = async () => {
         const userData = await appStateStorageState.loadUserData(applicationSetting.applicationSetting.current_text, wavFilePrefix, applicationSetting.applicationSetting.current_text_index)
         if (!userData) {
@@ -135,7 +135,7 @@ export const useAudioControllerState = (): AudioControllerStateAndMethod => {
         restoreFixedUserData()
     }
 
-    // テンポラリを捨てて確定データを復帰
+    // Discard the temporary data and restore the confirmed data
     const restoreFixedUserData = () => {
         tempUserDataRef.current.micWavBlob = fixedUserDataRef.current.micWavBlob
         tempUserDataRef.current.vfWavBlob = fixedUserDataRef.current.vfWavBlob
@@ -148,7 +148,7 @@ export const useAudioControllerState = (): AudioControllerStateAndMethod => {
         setTempUserData({ ...tempUserDataRef.current })
     }
 
-    // ページ切り替え
+    // Page switch
     useEffect(() => {
         loadWavBlob()
     }, [applicationSetting.applicationSetting.current_text_index, wavFilePrefix])

@@ -44,7 +44,7 @@ class VoiceChangerSettings:
 
     performance: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
 
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     intData: list[str] = field(
         default_factory=lambda: [
             "inputSampleRate",
@@ -67,7 +67,7 @@ class VoiceChanger(VoiceChangerIF):
     sola_buffer: AudioInOut
 
     def __init__(self, params: VoiceChangerParams):
-        # 初期化
+        # Initialize
         self.settings = VoiceChangerSettings()
         self.currentCrossFadeOffsetRate = 0.0
         self.currentCrossFadeEndRate = 0.0
@@ -168,7 +168,7 @@ class VoiceChanger(VoiceChangerIF):
             )
 
             logger.info(f"Generated Strengths: for prev:{self.np_prev_strength.shape}, for cur:{self.np_cur_strength.shape}")
-            # ひとつ前の結果とサイズが変わるため、記録は消去する。
+            # Since the size differs from the previous result, clear the record.
             if hasattr(self, "np_prev_audio1") is True:
                 delattr(self, "np_prev_audio1")
             if hasattr(self, "sola_buffer") is True:
@@ -190,7 +190,7 @@ class VoiceChanger(VoiceChangerIF):
                 raise VoiceChangerIsNotSelectedException("Voice Changer is not selected.")
 
             processing_sampling_rate = self.voiceChanger.get_processing_sampling_rate()
-            # 前処理
+            # Preprocessing
             with Timer2("pre-process", False) as t:
                 if self.settings.inputSampleRate != processing_sampling_rate:
                     newData = cast(
@@ -214,7 +214,7 @@ class VoiceChanger(VoiceChangerIF):
                 t.record("fin")
             preprocess_time = t.secs
 
-            # 変換処理
+            # Conversion
             with Timer2("main-process", False) as t:
                 # Inference
                 audio = self.voiceChanger.inference(data)
@@ -260,7 +260,7 @@ class VoiceChanger(VoiceChangerIF):
                 t.record("fin")
             mainprocess_time = t.secs
 
-            # 後処理
+            # Postprocessing
             with Timer2("post-process", False) as t:
                 result = result.astype(np.int16)
 
@@ -323,7 +323,7 @@ class VoiceChanger(VoiceChangerIF):
             logger.warn("[Voice Changer] Voice Changer is not selected. Wait a bit and if there is no improvement, please re-select vc.")
             return np.zeros(1).astype(np.int16), [0, 0, 0]
         except DeviceCannotSupportHalfPrecisionException:
-            # RVC.pyでfallback処理をするので、ここはダミーデータ返すだけ。
+            # Fallback is handled in RVC.py, so this only returns dummy data.
             return np.zeros(1).astype(np.int16), [0, 0, 0]
         except PipelineNotInitializedException:
             return np.zeros(1).astype(np.int16), [0, 0, 0]

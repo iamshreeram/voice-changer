@@ -90,7 +90,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
     }, [serverSetting.serverSetting, serverSetting.updateServerSettings, isConverting]);
 
     // (2) Audio Input
-    // キャッシュの設定は反映（たぶん、設定操作の時も起動していしまう。が問題は起こらないはず）
+    // Cache settings are applied (probably also triggered when changing settings, but it should not cause problems)
     useEffect(() => {
         if (typeof setting.voiceChangerClientSetting.audioInput == "string") {
             if (
@@ -104,7 +104,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         }
     }, [inputAudioDeviceInfo, setting.voiceChangerClientSetting.audioInput]);
 
-    // (2-1) クライアント
+    // (2-1) Client
     const clientAudioInputRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 1) {
             return <></>;
@@ -144,7 +144,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         );
     }, [setVoiceChangerClientSetting, setting, inputAudioDeviceInfo, audioInputForGUI, serverSetting.serverSetting.enableServerAudio]);
 
-    // (2-2) サーバ
+    // (2-2) Server
     const serverAudioInputRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 0) {
             return <></>;
@@ -303,7 +303,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         }
 
         const onSelectScreenClicked = async () => {
-            // 既存msをクローズ
+            // Close existing ms
             if (displayMediaStream.current) {
                 displayMediaStream.current.getTracks().forEach((x) => {
                     x.stop();
@@ -311,13 +311,13 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
                 displayMediaStream.current = null;
             }
 
-            // 共有ストップ
+            // Stop sharing
             if (shareScreenEnabled == true) {
                 setShareScreenEnabled(false);
                 return;
             }
 
-            // 共有スタート
+            // Start sharing
             try {
                 if (isDesktopApp()) {
                     const constraints = {
@@ -406,7 +406,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
                 const audio = document.getElementById(x) as HTMLAudioElement;
                 if (audio) {
                     if (serverSetting.serverSetting.enableServerAudio == 1) {
-                        // Server Audio を使う場合はElementから音は出さない。
+                        // No sound is output from the Element when Server Audio is used.
                         audio.volume = 0;
                     } else if (audioOutputForGUI == "none") {
                         try {
@@ -429,7 +429,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
                         });
                         if (found) {
                             try {
-                                // @ts-ignore // 例外キャッチできないので事前にIDチェックが必要らしい。！？
+                                // @ts-ignore // An exception can't be caught, so an ID check is apparently needed beforehand!?
                                 audio.setSinkId(audioOutputForGUI);
                             } catch (e) {
                                 console.error("catch:" + e);
@@ -450,7 +450,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         setAudioOutput();
     }, [audioOutputForGUI, fileInputEchoback, serverSetting.serverSetting.enableServerAudio]);
 
-    // (3-1) クライアント
+    // (3-1) Client
     const clientAudioOutputRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 1) {
             return <></>;
@@ -486,7 +486,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         setAudioOutputElementId(AUDIO_ELEMENT_FOR_PLAY_RESULT);
     }, [initializedRef.current]);
 
-    // (3-2) サーバ
+    // (3-2) Server
     const serverAudioOutputRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 0) {
             return <></>;
@@ -561,7 +561,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         );
     }, [outputHostApi, serverSetting.serverSetting, serverSetting.updateServerSettings, serverSetting.serverSetting.enableServerAudio]);
 
-    // (4) レコーダー
+    // (4) Recorder
     const outputRecorderRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 1) {
             return <></>;
@@ -595,7 +595,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         );
     }, [outputRecordingStarted, startOutputRecording, stopOutputRecording, serverSetting.serverSetting.enableServerAudio]);
 
-    // (5) サンプリングレート
+    // (5) Sample rate
     const sampleRateRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 0) {
             return <></>;
@@ -627,7 +627,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         );
     }, [serverSetting.serverSetting, serverSetting.updateServerSettings, serverSetting.serverSetting.enableServerAudio]);
 
-    // (6) モニター
+    // (6) Monitor
     useEffect(() => {
         const loadCache = async () => {
             const key = await getItem(INDEXEDDB_KEY_AUDIO_MONITR);
@@ -645,7 +645,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
                 const audio = document.getElementById(x) as HTMLAudioElement;
                 if (audio) {
                     if (serverSetting.serverSetting.enableServerAudio == 1) {
-                        // Server Audio を使う場合はElementから音は出さない。
+                        // No sound is output from the Element when Server Audio is used.
                         audio.volume = 0;
                     } else if (audioMonitorForGUI == "none") {
                         try {
@@ -664,7 +664,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
                         });
                         if (found) {
                             try {
-                                // @ts-ignore // 例外キャッチできないので事前にIDチェックが必要らしい。！？
+                                // @ts-ignore // An exception can't be caught, so an ID check is apparently needed beforehand!?
                                 audio.setSinkId(audioMonitorForGUI);
                                 audio.volume = 1;
                             } catch (e) {
@@ -680,7 +680,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         setAudioMonitor();
     }, [audioMonitorForGUI, serverSetting.serverSetting.enableServerAudio]);
 
-    // (6-1) クライアント
+    // (6-1) Client
     const clientMonitorRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 1) {
             return <></>;
@@ -716,7 +716,7 @@ export const DeviceArea = (_props: DeviceAreaProps) => {
         setAudioMonitorElementId(AUDIO_ELEMENT_FOR_PLAY_MONITOR);
     }, [initializedRef.current]);
 
-    // (6-2) サーバ
+    // (6-2) Server
     const serverMonitorRow = useMemo(() => {
         if (serverSetting.serverSetting.enableServerAudio == 0) {
             return <></>;
@@ -867,20 +867,20 @@ const downloadRecord = (data: Float32Array) => {
     const view = new DataView(buffer);
 
     // https://www.youfit.co.jp/archives/1418
-    writeString(view, 0, "RIFF"); // RIFFヘッダ
-    view.setUint32(4, 32 + data.length * 2, true); // これ以降のファイルサイズ
-    writeString(view, 8, "WAVE"); // WAVEヘッダ
-    writeString(view, 12, "fmt "); // fmtチャンク
-    view.setUint32(16, 16, true); // fmtチャンクのバイト数
-    view.setUint16(20, 1, true); // フォーマットID
-    view.setUint16(22, 1, true); // チャンネル数
-    view.setUint32(24, 48000, true); // サンプリングレート
-    view.setUint32(28, 48000 * 2, true); // データ速度
-    view.setUint16(32, 2, true); // ブロックサイズ
-    view.setUint16(34, 16, true); // サンプルあたりのビット数
-    writeString(view, 36, "data"); // dataチャンク
-    view.setUint32(40, data.length * 2, true); // 波形データのバイト数
-    floatTo16BitPCM(view, 44, data); // 波形データ
+    writeString(view, 0, "RIFF"); // RIFF header
+    view.setUint32(4, 32 + data.length * 2, true); // File size from here on
+    writeString(view, 8, "WAVE"); // WAVE header
+    writeString(view, 12, "fmt "); // fmt chunk
+    view.setUint32(16, 16, true); // fmt chunk size in bytes
+    view.setUint16(20, 1, true); // Format ID
+    view.setUint16(22, 1, true); // Channel count
+    view.setUint32(24, 48000, true); // Sample rate
+    view.setUint32(28, 48000 * 2, true); // Data rate
+    view.setUint16(32, 2, true); // Block size
+    view.setUint16(34, 16, true); // Bits per sample
+    writeString(view, 36, "data"); // data chunk
+    view.setUint32(40, data.length * 2, true); // Waveform data size in bytes
+    floatTo16BitPCM(view, 44, data); // Waveform data
     const audioBlob = new Blob([view], { type: "audio/wav" });
 
     const url = URL.createObjectURL(audioBlob);

@@ -60,7 +60,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
     this.outputNode = outputNode;
   };
 
-  // 設定
+  // Settings
   updateSetting = (setting: WorkletNodeSetting) => {
     console.log(
       `[WorkletNode] Updating WorkletNode Setting,`,
@@ -92,7 +92,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
     return this.socket?.id;
   };
 
-  // 処理
+  // Processing
   private createSocketIO = () => {
     if (this.socket) {
       this.socket.close();
@@ -159,7 +159,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
       f32Data[i] = float;
     });
 
-    // アップサンプリング
+    // Upsampling
     let upSampledBuffer: Float32Array | null = null;
     if (this.setting.sendingSampleRate == 48000) {
       upSampledBuffer = f32Data;
@@ -242,13 +242,13 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
       const inputData = event.data.inputData as Float32Array;
       // console.log("receive input data", inputData);
 
-      // ダウンサンプリング
+      // Downsampling
       let downsampledBuffer: Float32Array | null = null;
       if (this.setting.sendingSampleRate == 48000) {
         downsampledBuffer = inputData;
       } else if (this.setting.downSamplingMode == DownSamplingMode.decimate) {
-        //////// (Kind 1) 間引き //////////
-        //// 48000Hz で入ってくるので間引いて24000Hzに変換する。
+        //////// (Kind 1) Decimation //////////
+        //// Input arrives at 48000Hz, so decimate it to 24000Hz.
         downsampledBuffer = new Float32Array(inputData.length / 2);
         for (let i = 0; i < inputData.length; i++) {
           if (i % 2 == 0) {
@@ -256,7 +256,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
           }
         }
       } else {
-        //////// (Kind 2) 平均 //////////
+        //////// (Kind 2) Averaging //////////
         // downsampledBuffer = this._averageDownsampleBuffer(buffer, 48000, 24000)
         downsampledBuffer = this._averageDownsampleBuffer(
           inputData,
@@ -265,7 +265,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
         );
       }
 
-      // Float to Int16 (internalの場合はfloatのまま行く。)
+      // Float to Int16 (for internal, data stays as float.)
       if (this.setting.protocol != "internal") {
         const arrayBuffer = new ArrayBuffer(downsampledBuffer.length * 2);
         const dataView = new DataView(arrayBuffer);
@@ -274,7 +274,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
           s = s < 0 ? s * 0x8000 : s * 0x7fff;
           dataView.setInt16(i * 2, s, true);
         }
-        // バッファリング
+        // Buffering
         this.requestChunks.push(arrayBuffer);
       } else {
         // internal
@@ -282,18 +282,18 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
         this.requestChunks.push(downsampledBuffer.buffer);
       }
 
-      //// リクエストバッファの中身が、リクエスト送信数と違う場合は処理終了。
+      //// If the request buffer contents differ from the number of requests sent, end processing.
       if (this.requestChunks.length < this.setting.inputChunkNum) {
         return;
       }
 
-      // リクエスト用の入れ物を作成
+      // Create the request container
       const windowByteLength = this.requestChunks.reduce((prev, cur) => {
         return prev + cur.byteLength;
       }, 0);
       const newBuffer = new Uint8Array(windowByteLength);
 
-      // リクエストのデータをセット
+      // Set the request data
       this.requestChunks.reduce((prev, cur) => {
         newBuffer.set(new Uint8Array(cur), prev);
         return prev + cur.byteLength;
@@ -369,7 +369,7 @@ export class VoiceChangerWorkletNode extends AudioWorkletNode {
     }
   };
 
-  // Worklet操作
+  // Worklet operations
   configure = (setting: WorkletSetting) => {
     const req: VoiceChangerWorkletProcessorRequest = {
       requestType: "config",

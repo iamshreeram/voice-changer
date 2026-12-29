@@ -64,7 +64,7 @@ class SoVitsSvc40Settings:
 
     speakers: dict[str, int] = field(default_factory=lambda: {})
 
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     intData = ["gpu", "dstId", "tran", "predictF0"]
     floatData = ["noiseScale", "silentThreshold", "clusterInferRatio"]
     strData = ["f0Detector"]
@@ -306,7 +306,7 @@ class SoVitsSvc40(VoiceChangerModel):
         if self.audio_buffer is not None:
             self.audio_buffer = np.concatenate(
                 [self.audio_buffer, newData], 0
-            )  # 過去のデータに連結
+            )  # Concatenate with past data
         else:
             self.audio_buffer = newData
 
@@ -314,13 +314,13 @@ class SoVitsSvc40(VoiceChangerModel):
             inputSize + crossfadeSize + solaSearchFrame + self.settings.extraConvertSize
         )
 
-        if convertSize % self.hps.data.hop_length != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        if convertSize % self.hps.data.hop_length != 0:  # Compensate, since truncation occurs at the model output hop size.
             convertSize = convertSize + (
                 self.hps.data.hop_length - (convertSize % self.hps.data.hop_length)
             )
 
         convertOffset = -1 * convertSize
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to be converted
 
         cropOffset = -1 * (inputSize + crossfadeSize)
         cropEnd = -1 * (crossfadeSize)

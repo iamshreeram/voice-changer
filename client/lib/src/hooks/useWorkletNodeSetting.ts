@@ -17,11 +17,11 @@ export type WorkletNodeSettingState = {
 };
 
 export const useWorkletNodeSetting = (props: UseWorkletNodeSettingProps): WorkletNodeSettingState => {
-    // 更新比較用
+    // For update comparison
     const [workletNodeSetting, _setWorkletNodeSetting] = useState<WorkletNodeSetting>(props.workletNodeSetting);
 
     //////////////
-    // 設定
+    // Settings
     /////////////
     useEffect(() => {
         if (!props.voiceChangerClient) return;

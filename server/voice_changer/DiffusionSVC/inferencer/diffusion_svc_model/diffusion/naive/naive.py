@@ -15,7 +15,7 @@ class Unit2MelNaive(nn.Module):
             out_dims=128,
             n_layers=3,
             n_chans=256,
-            n_hidden=None,  # 废弃
+            n_hidden=None,  # deprecated
             use_speaker_encoder=False,
             speaker_encoder_out_channels=256,
             use_full_siren=False,

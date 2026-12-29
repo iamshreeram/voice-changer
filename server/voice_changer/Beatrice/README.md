@@ -5,12 +5,12 @@ Beatrice API (1.1.0 JVS Corpus Edition)
 Copyright 2023 Project Beatrice
 https://prj-beatrice.com
 
-営利目的の使用を禁ずる。(COMMERCIAL USE IS PROHIBITED.)
-営利目的の基準は JVS コーパスに準ずる。
+Commercial use is prohibited. (COMMERCIAL USE IS PROHIBITED.)
+The criteria for commercial use follow the JVS Corpus.
 
-Beatrice API を、再配布等、著作権法で定められた範囲を超えて利用する場合は、事前に Project Beatrice の許諾を得る必要がある。
+If you use the Beatrice API beyond the scope permitted by copyright law (e.g. redistribution), you must obtain prior permission from Project Beatrice.
 
-Beatrice API は以下の OSS の一部または全部を含む。
+The Beatrice API includes some or all of the following OSS.
 
 * PocketFFT: https://gitlab.mpcdf.mpg.de/mtr/pocketfft/-/tree/cpp
   * Copyright 2010-2018 Max-Planck-Society
@@ -32,14 +32,14 @@ Beatrice API は以下の OSS の一部または全部を含む。
   * PSF License
   * https://docs.python.org/3.10/license.html#psf-license
 
-モデルの学習に使用したデータセットは以下の一部または全部を含む。
+The datasets used to train the models include some or all of the following.
 
 * JVS Corpus: https://sites.google.com/site/shinnosuketakamichi/research-topics/jvs_corpus
-  * プロプライエタリライセンス
+  * Proprietary license
 * LibriTTS-R: https://www.openslr.org/141/
   * CC BY 4.0
   * https://creativecommons.org/licenses/by/4.0/
-  * このデータセットは以下のデータセットを元に作成されている。
+  * This dataset was created based on the following datasets.
     * LibriTTS: https://www.openslr.org/60/
       * CC BY 4.0
       * https://creativecommons.org/licenses/by/4.0/
@@ -48,12 +48,12 @@ Beatrice API は以下の OSS の一部または全部を含む。
       * https://creativecommons.org/licenses/by/4.0/
 * DNS Challenge: https://github.com/microsoft/DNS-Challenge
   * CC BY 4.0
-  * このデータセットのうち、以下のデータセットを含む部分を使用している。
+  * This dataset uses the portions that include the following datasets.
     * Audioset: https://research.google.com/audioset/index.html
       * CC BY 4.0
       * https://creativecommons.org/licenses/by/4.0/
     * Freesound: https://freesound.org/
-      * このうち CC0 でライセンスされたファイルのみを使用している。
+      * Only files licensed under CC0 are used.
       * https://creativecommons.org/publicdomain/zero/1.0/
     * OpenSLR26: https://www.openslr.org/26/
       * Apache 2.0

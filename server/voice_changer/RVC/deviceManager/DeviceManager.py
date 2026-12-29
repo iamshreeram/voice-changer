@@ -1,5 +1,6 @@
 import torch
 import onnxruntime
+import os
 
 
 class DeviceManager(object):
@@ -14,9 +15,11 @@ class DeviceManager(object):
 
     def __init__(self):
         self.gpu_num = torch.cuda.device_count()
+        # VC_FORCE_CPU=1 (set by easy/vc_easy.py) keeps RVC torch models off MPS: hubert needs ops MPS lacks.
         self.mps_enabled: bool = (
             getattr(torch.backends, "mps", None) is not None
             and torch.backends.mps.is_available()
+            and os.environ.get("VC_FORCE_CPU") != "1"
         )
 
     def getDevice(self, id: int):
@@ -37,7 +40,7 @@ class DeviceManager(object):
         availableProviders = onnxruntime.get_available_providers()
         devNum = torch.cuda.device_count()
         if gpu >= 0 and "CUDAExecutionProvider" in availableProviders and devNum > 0:
-            if gpu < devNum:  # ひとつ前のif文で弾いてもよいが、エラーの解像度を上げるため一段下げ。
+            if gpu < devNum:  # This could be rejected by the previous if statement, but a separate check gives more precise error messages.
                 return ["CUDAExecutionProvider"], [{"device_id": gpu}]
             else:
                 print("[Voice Changer] device detection error, fallback to cpu")
@@ -84,7 +87,7 @@ class DeviceManager(object):
             return False
 
         cap = torch.cuda.get_device_capability(id)
-        if cap[0] < 7:  # コンピューティング機能が7以上の場合half precisionが使えるとされている（が例外がある？T500とか）
+        if cap[0] < 7:  # half precision is said to be usable when compute capability is 7 or higher (there are exceptions, e.g. T500?)
             return False
 
         return True

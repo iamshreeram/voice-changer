@@ -21,7 +21,7 @@ class DiffusionSVCSettings:
     speakers: dict[str, int] = field(default_factory=lambda: {})
     # isHalf: int = 1  # 0:off, 1:on
     # enableDirectML: int = 0  # 0:off, 1:on
-    # ↓mutableな物だけ列挙
+    # ↓ List only the mutable ones
     intData = [
         "gpu",
         "dstId",

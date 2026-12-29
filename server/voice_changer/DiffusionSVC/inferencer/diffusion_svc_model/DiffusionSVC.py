@@ -21,7 +21,7 @@ class DiffusionSVC:
         self.model = None
         self.vocoder = None
         self.args = None
-        # 特征提取器
+        # Feature extractor
         self.units_encoder = None
         self.f0_extractor = None
         self.f0_model = None
@@ -112,7 +112,7 @@ class DiffusionSVC:
                                     spk_emb=spk_emb, spk_emb_dict=spk_emb_dict)
         return out_spec
 
-    def set_spk_emb_dict(self, spk_emb_dict_or_path):  # 从路径加载或直接设置
+    def set_spk_emb_dict(self, spk_emb_dict_or_path):  # Load from path or set directly
         if spk_emb_dict_or_path is None:
             return None
         if spk_emb_dict_or_path is dict:
@@ -156,7 +156,7 @@ class DiffusionSVC:
         return self.speaker_encoder(audio=audio, sample_rate=sr)
 
     @torch.no_grad()
-    def encode_spk_from_path(self, path):  # 从path读取预先提取的声纹(必须是.npy文件), 或从声音文件提取声纹(此时可以是文件或目录)
+    def encode_spk_from_path(self, path):  # Read the pre-extracted speaker embedding from path (must be a .npy file), or extract it from an audio file (a file or a directory)
         if path is None:
             return None
         assert self.speaker_encoder is not None
@@ -193,7 +193,7 @@ class DiffusionSVC:
             out_wav = self.vocoder.infer(mel, f0)
             return torch.nn.functional.pad(out_wav, (start_frame * self.vocoder.vocoder_hop_size, 0))
 
-    @torch.no_grad()  # 最基本推理代码,将输入标准化为tensor,只与mel打交道
+    @torch.no_grad()  # Most basic inference code: normalizes the input into a tensor, only deals with mel
     def __call__(self, units, f0, volume, spk_id=1, spk_mix_dict=None, aug_shift=0,
                  gt_spec=None, infer_speedup=10, method='dpm-solver', k_step=None, use_tqdm=True,
                  spk_emb=None):
@@ -228,7 +228,7 @@ class DiffusionSVC:
                           use_tqdm=use_tqdm, spk_emb=spk_emb, spk_emb_dict=spk_emb_dict)
 
 
-    @torch.no_grad()  # 为实时优化的推理代码，可以切除pad省算力
+    @torch.no_grad()  # Real-time optimized inference code; can cut pad to save compute
     def infer_from_audio_for_realtime(self, audio, sr, key, spk_id=1, spk_mix_dict=None, aug_shift=0,
                                       infer_speedup=10, method='dpm-solver', k_step=None, use_tqdm=True,
                                       spk_emb=None, silence_front=0, diff_jump_silence_front=False, threhold=-60,

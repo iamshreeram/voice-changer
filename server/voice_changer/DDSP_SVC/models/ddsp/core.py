@@ -238,7 +238,7 @@ def apply_window_to_impulse_response(impulse_response, # B, n_frames, 2*(n_mag-1
 
 
 def apply_dynamic_window_to_impulse_response(impulse_response,  # B, n_frames, 2*(n_mag-1) or 2*n_mag-1
-                                             half_width_frames):        # B，n_frames, 1
+                                             half_width_frames):        # B, n_frames, 1
     ir_size = int(impulse_response.size(-1)) # 2*(n_mag -1) or 2*n_mag-1
     
     window = torch.arange(-(ir_size // 2), (ir_size + 1) // 2).to(impulse_response) / half_width_frames 

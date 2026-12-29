@@ -45,7 +45,7 @@ export const MainScreen = (props: MainScreenProps) => {
 
             const file = await fileSelector("");
             if (checkExtention(file.name, ["png", "jpg", "jpeg", "gif"]) == false) {
-                alert(`サムネイルの拡張子は".png", ".jpg", ".jpeg", ".gif"である必要があります。`);
+                alert(`Thumbnail file extension must be ".png", ".jpg", ".jpeg", or ".gif".`);
                 return;
             }
             await serverSetting.uploadAssets(index, "iconFile", file);
@@ -98,7 +98,7 @@ export const MainScreen = (props: MainScreenProps) => {
         );
 
         const slotRow = serverSetting.serverSetting.modelSlots.map((x, index) => {
-            // モデルのアイコン
+            // Model icon
             const generateIconArea = (slotIndex: number, iconUrl: string | null, tooltip: boolean) => {
                 let realIconUrl = MODEL_ICON_BLANK_URL;
                 if (iconUrl) {
@@ -120,7 +120,7 @@ export const MainScreen = (props: MainScreenProps) => {
                 );
             };
 
-            // モデルの名前
+            // Model name
             const generateNameRow = (slotIndex: number, name: string, termsOfUseUrl: string) => {
                 const nameValueClass = name.length > 0 ? "model-slot-detail-row-value-pointable tooltip" : "model-slot-detail-row-value";
                 const displayName = name.length > 0 ? name : "blank";
@@ -150,7 +150,7 @@ export const MainScreen = (props: MainScreenProps) => {
                 );
             };
 
-            // モデルを構成するファイル
+            // Files that make up the model
             const generateFileRow = (title: string, filePath: string) => {
                 const fileValueClass = filePath.length > 0 ? "model-slot-detail-row-value-download  tooltip" : "model-slot-detail-row-value";
                 return (
@@ -169,7 +169,7 @@ export const MainScreen = (props: MainScreenProps) => {
                 );
             };
 
-            // その他情報欄
+            // Other info section
             const generateInfoRow = (info: string) => {
                 return (
                     <div className="model-slot-detail-row">

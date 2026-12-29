@@ -149,7 +149,7 @@ class VoiceChangerWorkletProcessor extends AudioWorkletProcessor {
             return true;
         }
         // console.log("[worklet] play buffer");
-        //// 一定期間無音状態が続いている場合はスキップ。
+        //// Skip when silence has continued for a certain period.
         // let voice: Float32Array | undefined
         // while (true) {
         //     voice = this.playBuffer.shift()
@@ -163,7 +163,7 @@ class VoiceChangerWorkletProcessor extends AudioWorkletProcessor {
         //         this.volTrancateCount = 0
         //     }
 
-        //     // V.1.5.0よりsilent skipで音飛びするようになったので無効化
+        //     // Disabled because silent skip caused audio skipping since V.1.5.0
         //     if (this.volTrancateCount < this.volTrancateLength || this.volTrancateLength < 0) {
         //         break
         //     } else {

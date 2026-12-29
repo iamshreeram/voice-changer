@@ -42,7 +42,7 @@ class MMVCv13Settings:
     srcId: int = 0
     dstId: int = 101
 
-    # ↓mutableな物だけ列挙
+    # List only the mutable items
     intData = ["gpu", "srcId", "dstId"]
     floatData: list[str] = field(default_factory=lambda: [])
     strData: list[str] = field(default_factory=lambda: [])
@@ -92,7 +92,7 @@ class MMVCv13(VoiceChangerModel):
             self.net_g.eval()
             load_checkpoint(modelPath, self.net_g, None)
 
-        # その他の設定
+        # Other settings
         self.settings.srcId = self.slotInfo.srcId
         self.settings.dstId = self.slotInfo.dstId
         print("[Voice Changer] [MMVCv13] Initializing... done")
@@ -189,7 +189,7 @@ class MMVCv13(VoiceChangerModel):
         if self.audio_buffer is not None:
             self.audio_buffer = np.concatenate(
                 [self.audio_buffer, newData], 0
-            )  # 過去のデータに連結
+            )  # Concatenate with past data
         else:
             self.audio_buffer = newData
 
@@ -197,13 +197,13 @@ class MMVCv13(VoiceChangerModel):
 
         # if convertSize < 8192:
         #     convertSize = 8192
-        if convertSize % self.hps.data.hop_length != 0:  # モデルの出力のホップサイズで切り捨てが発生するので補う。
+        if convertSize % self.hps.data.hop_length != 0:  # Compensate, since truncation occurs at the model output hop size.
             convertSize = convertSize + (
                 self.hps.data.hop_length - (convertSize % self.hps.data.hop_length)
             )
 
         convertOffset = -1 * convertSize
-        self.audio_buffer = self.audio_buffer[convertOffset:]  # 変換対象の部分だけ抽出
+        self.audio_buffer = self.audio_buffer[convertOffset:]  # Extract only the part to be converted
 
         audio = torch.FloatTensor(self.audio_buffer)
         audio_norm = audio.unsqueeze(0)  # unsqueeze

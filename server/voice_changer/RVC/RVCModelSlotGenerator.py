@@ -95,7 +95,7 @@ class RVCModelSlotGenerator(ModelSlotGenerator):
             else:
                 slot.useFinalProj = False
 
-            # DDPNモデルの情報を表示
+            # Show DDPN model info
             if slot.embChannels == 256 and slot.embOutputLayer == 9 and slot.useFinalProj is True:
                 print("[Voice Changer] DDPN Model(pyTorch) : Official v1 like")
             elif slot.embChannels == 768 and slot.embOutputLayer == 12 and slot.useFinalProj is False:
@@ -136,7 +136,7 @@ class RVCModelSlotGenerator(ModelSlotGenerator):
             else:
                 slot.useFinalProj = False
 
-            # ONNXモデルの情報を表示
+            # Show ONNX model info
             if slot.embChannels == 256 and slot.embOutputLayer == 9 and slot.useFinalProj is True:
                 print("[Voice Changer] ONNX Model: Official v1 like")
             elif slot.embChannels == 768 and slot.embOutputLayer == 12 and slot.useFinalProj is False:
@@ -156,14 +156,14 @@ class RVCModelSlotGenerator(ModelSlotGenerator):
 
             if slot.embChannels == 256:
                 if metadata["version"] == "2.1":
-                    slot.version = "v1.1"  # 1.1はclipをonnx内部で実施. realtimeをdisable
+                    slot.version = "v1.1"  # 1.1 clips inside the onnx model; realtime is disabled
                 else:
                     slot.version = "v1"
             elif metadata["version"] == "2":
                 slot.version = "v2"
-            elif metadata["version"] == "2.1":  # 2.1はclipをonnx内部で実施. realtimeをdisable
+            elif metadata["version"] == "2.1":  # 2.1 clips inside the onnx model; realtime is disabled
                 slot.version = "v2.1"
-            elif metadata["version"] == "2.2":  # 2.1と同じ
+            elif metadata["version"] == "2.2":  # Same as 2.1
                 slot.version = "v2.2"
         except Exception as e:
             slot.modelType = EnumInferenceTypes.onnxRVC.value

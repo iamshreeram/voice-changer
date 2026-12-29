@@ -29,11 +29,11 @@ class RMVPEPitchExtractor(PitchExtractor):
             self.input_sr = sr
         audio_t = torch.from_numpy(audio).float().unsqueeze(0).to(self.device)
         audio_t = self.resamle(audio_t)
-        hop_size = 160  # RMVPE固定
+        hop_size = 160  # Fixed for RMVPE
 
         offset_frame_number = silence_front * 16000
         start_frame = int(offset_frame_number / hop_size)  # frame
-        real_silence_front = start_frame * hop_size / 16000  # 秒
+        real_silence_front = start_frame * hop_size / 16000  # seconds
         audio_t = audio_t[:, int(np.round(real_silence_front * 16000)):]
 
         f0 = self.rmvpe.infer_from_audio_t(audio_t.squeeze(), thred=0.03)

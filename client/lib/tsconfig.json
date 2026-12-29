@@ -4,10 +4,10 @@
         "declaration": true,
         "outDir": "./dist",
 
-        /* ファイル名の大文字小文字を区別 */
+        /* Case-sensitive file name handling */
         "forceConsistentCasingInFileNames": true,
 
-        /* 型チェック関係のオプション */
+        /* Type-checking options */
         "strict": true,
         "noImplicitAny": true,
         "strictNullChecks": true,
@@ -15,19 +15,19 @@
         "noUnusedParameters": true,
         "noImplicitReturns": true,
 
-        /* Module解決方法 */
+        /* Module resolution method */
         "moduleResolution": "node",
         "esModuleInterop": true,
         // "isolatedModules": true,
         "allowSyntheticDefaultImports": true,
 
-        // /* 型チェックだけさせたいので出力なし */
+        // /* No emit: only type checking is needed */
         // "noEmit": true,
         /* For avoid WebGL2 error */
         /* https://stackoverflow.com/questions/52846622/error-ts2430-interface-webglrenderingcontext-incorrectly-extends-interface-w */
         "skipLibCheck": true
     },
-    /* tscコマンドで読み込むファイルを指定 */
+    /* Files to load with the tsc command */
     "include": ["src/**/*.ts"],
     "exclude": ["node_modules"]
 }

@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# 参考:https://programwiz.org/2022/03/22/how-to-write-shell-script-for-option-parsing/
+# Reference:https://programwiz.org/2022/03/22/how-to-write-shell-script-for-option-parsing/
 
 set -eu
-# 実行ユーザ作成
+# Create execution user
 USER_ID=${LOCAL_UID:-9001}
 GROUP_ID=${LOCAL_GID:-9001}
 

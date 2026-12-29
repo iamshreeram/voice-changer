@@ -32,7 +32,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
         }
     }
 
-    // 非同期例外対応
+    // Handle asynchronous exceptions
     updateError() {
         this.setState({ hasError: true });
     }

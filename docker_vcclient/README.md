@@ -2,39 +2,39 @@
 
 [English](./README_en.md) [Korean](./README_ko.md)
 
-## ビルド
+## Build
 
-リポジトリフォルダのルートで
+From the root of the repository folder
 
 ```
 npm run build:docker:vcclient
 ```
 
-## 実行
+## Run
 
-リポジトリフォルダのルートで
+From the root of the repository folder
 
 ```
 bash start_docker.sh
 ```
 
-ブラウザ(Chrome のみサポート)でアクセスすると画面が表示されます。
+Open it in a browser (Chrome only) to see the screen.
 
 ## RUN with options
 
-GPU を使用しない場合は
+If you do not use the GPU,
 
 ```
 USE_GPU=off bash start_docker.sh
 ```
 
-ポート番号を変えたい場合は
+To change the port number,
 
 ```
 EX_PORT=<port> bash start_docker.sh
 ```
 
-ローカルのイメージを使用したい場合は
+To use a local image,
 
 ```
 USE_LOCAL=on bash start_docker.sh
